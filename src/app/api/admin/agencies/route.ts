@@ -39,9 +39,19 @@ export async function POST(req: Request) {
   if (!name || !owner_email) return json({ error: 'Agency name and owner email are needed.' }, 400);
   const { data: ag, error } = await a.from('agencies').insert({ name, note, created_by: me!.user.id, settings: { inv_prefix: name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'INV' } }).select().single();
   if (error) return json({ error: error.message }, 400);
-  const t = token();
-  await a.from('invites').insert({ agency_id: ag.id, email: String(owner_email).trim().toLowerCase(), name: owner_name, role: 'owner', token: t, invited_by: me!.user.id });
+  const email = String(owner_email).trim().toLowerCase();
   const base = process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin;
+  const { data: existing } = await a.from('profiles').select('id,full_name').eq('email', email).limit(1);
+  if (existing?.length) {
+    const { error: mErr } = await a.from('memberships').upsert({ agency_id: ag.id, user_id: existing[0].id, role: 'owner', status: 'active' }, { onConflict: 'agency_id,user_id' });
+    if (mErr) return json({ error: mErr.message }, 400);
+    await a.from('notifications').insert({ agency_id: ag.id, user_id: existing[0].id, type: 'team', title: `You're the owner of ${name}`, body: 'Switch workspaces from the menu at the top left.', link: '/' });
+    await sendEmail(email, `Your Agency OS workspace for ${name} is ready`, emailShell('Welcome to Agency OS', `A workspace for <b>${name}</b> has been added to your account and you are its <b>Owner</b>. Log in as usual and pick it from the workspace menu.`, { label: 'Open Agency OS', url: base }));
+    return json({ ok: true, agency: ag, added: true, link: base + '/login' });
+  }
+  const t = token();
+  const { error: iErr } = await a.from('invites').insert({ agency_id: ag.id, email, name: owner_name, role: 'owner', token: t, invited_by: me!.user.id });
+  if (iErr) return json({ error: iErr.message }, 400);
   const link = `${base}/invite/${t}`;
   const mail = await sendEmail(owner_email, `Your Agency OS workspace for ${name} is ready`,
     emailShell(`Welcome to Agency OS`, `A workspace for <b>${name}</b> has been created and you are its <b>Owner</b>. Set your password to get started; the link works for 7 days.`, { label: 'Set up my workspace', url: link }));

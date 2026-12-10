@@ -29,7 +29,7 @@ function Console() {
 
   const create = async () => {
     if (!f.name || !f.owner_email) return toast('Agency name and owner email are needed', true);
-    try { const d = await api('/api/admin/agencies', f); setMade(d); setCreating(false); setF({ name: '', owner_name: '', owner_email: '', note: '' }); load(); }
+    try { const d = await api('/api/admin/agencies', f); setMade(d); setCreating(false); setF({ name: '', owner_name: '', owner_email: '', note: '' }); load(); if (d.added) reloadMe(); }
     catch (e: any) { toast(e.message, true); }
   };
   const act = async (id: string, action: string, msg: string) => {
@@ -86,7 +86,7 @@ function Console() {
 
       <Modal open={!!made} onClose={() => setMade(null)}>
         <h2>{made?.agency?.name} is ready</h2>
-        <p className="muted">{made?.emailed ? 'The owner invite was emailed. You can also send the link yourself:' : 'Email is not set up yet, so send this invite link to the owner yourself:'}</p>
+        <p className="muted">{made?.added ? 'The owner already had an Agency OS account, so the workspace was added to it. They log in as usual and pick it from the workspace menu. Login link:' : made?.emailed ? 'The owner invite was emailed. You can also send the link yourself:' : 'Email is not set up yet, so send this invite link to the owner yourself:'}</p>
         <input readOnly value={made?.link || ''} onFocus={(e) => e.target.select()} />
         <div className="acts">
           <button className="btn" onClick={() => copy(made.link)}><Copy />Copy link</button>

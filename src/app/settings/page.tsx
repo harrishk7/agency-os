@@ -69,10 +69,18 @@ function Users({ openInvite }: { openInvite: boolean }) {
   const [sub, setSub] = useState('people');
   const lastSeen = (uid: string) => logins.find((l: any) => l.user_id === uid)?.created_at;
 
+  const [invErr, setInvErr] = useState('');
+  const [sending, setSending] = useState(false);
   const send = async () => {
-    if (!inv.email) return toast('Add their email', true);
-    try { const d = await api('/api/invite', { ...inv, agency_id: agency.id }); setMade({ ...d, name: inv.name, phone: inv.phone, role: inv.role }); setInv(null); reload(); }
-    catch (e: any) { toast(e.message, true); }
+    setInvErr('');
+    if (!inv.email?.trim()) return setInvErr('Add their email address.');
+    setSending(true);
+    try {
+      const d = await api('/api/invite', { ...inv, email: inv.email.trim(), agency_id: agency.id });
+      if (d.added) { toast(`${d.name} added to ${agency.name}`, false); setInv(null); reloadMembers(); }
+      else { setMade({ ...d, name: inv.name, phone: inv.phone, role: inv.role }); setInv(null); reload(); }
+    } catch (e: any) { setInvErr(e.message || 'Something went wrong. Try again.'); }
+    setSending(false);
   };
   const saveMember = async (ov?: any) => {
     const edit2 = ov || edit;
@@ -120,11 +128,13 @@ function Users({ openInvite }: { openInvite: boolean }) {
       {sub === 'audit' && <div className="card"><div className="bd"><div className="list">{audit.slice(0, 150).map((a: any) => <div key={a.id} className="li" style={{ cursor: 'default' }}><span style={{ flex: 1 }}><div className="t" style={{ fontWeight: 500 }}><b>{a.actor_name || 'Someone'}</b> {a.action} {a.summary}</div><div className="m">{new Date(a.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div></span></div>)}
         {!audit.length && <span className="muted small">Changes like approvals, uploads, invoices and access changes are recorded here.</span>}</div></div></div>}
 
-      <Modal open={!!inv} onClose={() => setInv(null)}>
+      <Modal open={!!inv} onClose={() => { setInv(null); setInvErr(''); }}>
         <h2>Invite to {agency.name}</h2>
         {inv && <><Form value={inv} onChange={setInv} fields={[{ k: 'name', l: 'Name' }, { k: 'email', l: 'Email', t: 'email', req: true }, { k: 'phone', l: 'Phone / WhatsApp', t: 'tel' }, { k: 'role', l: 'Role', t: 'select', o: ROLES.filter((r) => r !== 'owner' || myRole === 'owner' || caps.superAdmin).map((r) => [r, ROLE_LABEL[r]]) }]} />
           <div className="fld"><label>Limit to clients (optional)</label><div className="row">{clients.map((c: any) => { const on = inv.client_ids.includes(c.id); return <button key={c.id} type="button" className={'layer' + (on ? ' on' : '')} onClick={() => setInv({ ...inv, client_ids: on ? inv.client_ids.filter((x: string) => x !== c.id) : [...inv.client_ids, c.id] })}>{c.name}</button>; })}{!clients.length && <span className="small muted">No clients yet. Leave empty for all.</span>}</div></div></>}
-        <div className="acts"><button className="btn" onClick={() => setInv(null)}>Cancel</button><button className="btn pri" onClick={send}><UserPlus />Send invite</button></div>
+        <p className="small muted">If this email already has an Agency OS account, they're added right away. Otherwise they get an invite link.</p>
+        {invErr && <div className="note bad" role="alert">{invErr}</div>}
+        <div className="acts"><button className="btn" onClick={() => { setInv(null); setInvErr(''); }}>Cancel</button><button className="btn pri" disabled={sending} onClick={send}><UserPlus />{sending ? 'Sending…' : 'Send invite'}</button></div>
       </Modal>
       <Modal open={!!made} onClose={() => setMade(null)}>
         <h2>Invite ready</h2>
