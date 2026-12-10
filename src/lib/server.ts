@@ -1,9 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
+import { SUPABASE_URL } from './config';
 
 export function admin() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not set in Vercel environment variables');
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
 export async function caller(req: Request) {
