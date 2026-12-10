@@ -1,0 +1,551 @@
+-- =====================================================================
+-- Agency OS — full database schema
+-- Paste this whole file into Supabase > SQL Editor > New query > Run.
+-- Safe to run again: it creates what is missing and refreshes policies.
+-- =====================================================================
+
+-- ---------- core: people, agencies, roles ----------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  email text,
+  full_name text,
+  phone text,
+  avatar_url text,
+  is_super_admin boolean not null default false,
+  upi text,
+  skills text,
+  notify jsonb not null default '{"inapp":true,"email":true,"quiet_from":"21:00","quiet_to":"08:00"}',
+  onboarded boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.agencies (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  status text not null default 'active' check (status in ('active','paused')),
+  settings jsonb not null default '{}',
+  note text,
+  created_at timestamptz not null default now(),
+  created_by uuid
+);
+
+create table if not exists public.memberships (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  user_id uuid not null references public.profiles on delete cascade,
+  role text not null check (role in ('owner','admin','manager','editor','designer','writer')),
+  status text not null default 'active' check (status in ('active','deactivated')),
+  client_ids uuid[],               -- null = all clients
+  title text,
+  rate numeric,
+  rate_unit text,
+  availability text not null default 'available',
+  created_at timestamptz not null default now(),
+  unique (agency_id, user_id)
+);
+
+create table if not exists public.invites (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  email text not null,
+  name text,
+  phone text,
+  role text not null,
+  client_ids uuid[],
+  token text not null unique,
+  invited_by uuid,
+  expires_at timestamptz not null default now() + interval '7 days',
+  accepted_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+-- ---------- helper functions (run as owner, bypass RLS safely) ----------
+create or replace function public.is_super_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select is_super_admin from profiles where id = auth.uid()), false)
+$$;
+
+create or replace function public.member_role(a uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select m.role from memberships m join agencies g on g.id = m.agency_id
+  where m.agency_id = a and m.user_id = auth.uid() and m.status = 'active' and g.status = 'active'
+$$;
+
+create or replace function public.is_member(a uuid) returns boolean
+language sql stable security definer set search_path = public as $$ select public.member_role(a) is not null $$;
+
+create or replace function public.is_staff(a uuid) returns boolean
+language sql stable security definer set search_path = public as $$ select public.member_role(a) in ('owner','admin','manager') $$;
+
+create or replace function public.is_admin(a uuid) returns boolean
+language sql stable security definer set search_path = public as $$ select public.member_role(a) in ('owner','admin') $$;
+
+create or replace function public.can_money(a uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_admin(a) or (public.member_role(a) = 'manager'
+    and coalesce((select (settings->>'manager_money')::boolean from agencies where id = a), false))
+$$;
+
+create or replace function public.can_client(a uuid, cid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from memberships m where m.agency_id = a and m.user_id = auth.uid()
+    and m.status = 'active' and (m.client_ids is null or cid is null or cid = any(m.client_ids)))
+$$;
+
+-- new auth user -> profile
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into profiles (id, email, full_name, phone)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', split_part(coalesce(new.email,''), '@', 1)), new.phone)
+  on conflict (id) do nothing;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
+
+-- nobody can make themselves super admin from the app
+create or replace function public.guard_profile() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_super_admin() then
+    new.is_super_admin := old.is_super_admin;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_profile on public.profiles;
+create trigger guard_profile before update on public.profiles for each row execute function public.guard_profile();
+
+-- only the super admin can pause/activate an agency
+create or replace function public.guard_agency() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_super_admin() then
+    new.status := old.status;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_agency on public.agencies;
+create trigger guard_agency before update on public.agencies for each row execute function public.guard_agency();
+
+-- ---------- business tables ----------
+create table if not exists public.clients (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  name text not null,
+  legal_name text,
+  status text not null default 'active',
+  contract text default 'retainer',
+  retainer numeric,
+  owner_id uuid,
+  start_date date,
+  renewal_date date,
+  gstin text,
+  state text,
+  industry text,
+  color text default '#C8561F',
+  ig_handle text,
+  drive_url text,
+  address text,
+  contacts jsonb not null default '[]',
+  notes text,
+  approval_mode text not null default 'single',
+  monthly_target jsonb not null default '{}',
+  report_notes jsonb not null default '{}',
+  files jsonb not null default '[]',
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.clients add column if not exists files jsonb not null default '[]';
+
+create table if not exists public.leads (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  company text not null,
+  contact text, phone text, email text,
+  source text, stage text not null default 'new', temp text default 'warm',
+  owner_id uuid, need text, value numeric, next_date date,
+  city text, state text, link text, notes text, lost_reason text,
+  client_id uuid,
+  log jsonb not null default '[]',
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.projects (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  client_id uuid references public.clients on delete cascade,
+  name text not null, type text, status text default 'active',
+  value numeric, start_date date, end_date date, deliverables text,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.content (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  client_id uuid references public.clients on delete cascade,
+  project_id uuid,
+  campaign_id uuid,
+  title text not null,
+  format text default 'reel',
+  platform text default 'instagram',
+  stage text not null default 'idea',
+  assignee_id uuid,
+  reviewer_id uuid,
+  fee numeric,
+  fee_paid boolean not null default false,
+  soft_date date,
+  hard_date date,
+  publish_at timestamptz,
+  brief text,
+  caption text,
+  links jsonb not null default '{}',
+  versions jsonb not null default '[]',
+  revisions int not null default 0,
+  approved_at timestamptz,
+  done_at timestamptz,
+  locked boolean not null default false,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.events (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  kind text not null default 'meeting',      -- shoot, meeting, event, campaign, festival, other
+  title text not null,
+  client_id uuid,
+  start_at timestamptz not null,
+  end_at timestamptz,
+  all_day boolean not null default false,
+  location text,
+  notes text,
+  attendees uuid[] not null default '{}',
+  color text,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.tasks (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  title text not null,
+  description text,
+  assignee_id uuid,
+  due_date date,
+  priority text not null default 'normal',
+  status text not null default 'todo',
+  client_id uuid,
+  lead_id uuid,
+  checklist jsonb not null default '[]',
+  repeat text,
+  done_at timestamptz,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.comments (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  entity text not null,
+  entity_id uuid not null,
+  body text not null,
+  timecode numeric,
+  version int,
+  resolved boolean not null default false,
+  mentions uuid[] not null default '{}',
+  author_id uuid default auth.uid(),
+  author_name text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists comments_entity on public.comments (entity, entity_id);
+
+create table if not exists public.invoices (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  client_id uuid,
+  number text not null,
+  type text default 'retainer',
+  issue_date date not null default current_date,
+  due_date date,
+  period text,
+  project_id uuid,
+  status text not null default 'draft',   -- draft, sent, cancelled
+  lines jsonb not null default '[]',
+  discount numeric not null default 0,
+  notes text,
+  payments jsonb not null default '[]',
+  sent_at timestamptz,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.expenses (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  date date not null default current_date,
+  amount numeric not null,
+  category text not null default 'Other',
+  payee text,
+  member_id uuid,
+  client_id uuid,
+  mode text default 'UPI',
+  note text,
+  gst_amount numeric,
+  recurring boolean not null default false,
+  paid boolean not null default true,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.services (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  name text not null, description text, unit text, rate numeric not null default 0,
+  sac text default '998361', gst numeric not null default 18,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.docs (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  parent_id uuid references public.docs on delete cascade,
+  title text not null default 'Untitled',
+  icon text,
+  content jsonb,
+  client_id uuid,
+  visibility text not null default 'team',   -- team, staff, private
+  is_template boolean not null default false,
+  position int not null default 0,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid references public.agencies on delete cascade,
+  user_id uuid not null references public.profiles on delete cascade,
+  type text not null default 'info',
+  title text not null,
+  body text,
+  link text,
+  read_at timestamptz,
+  snooze_until timestamptz,
+  done boolean not null default false,
+  dedupe text,
+  emailed_at timestamptz,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  unique (user_id, dedupe)
+);
+
+create table if not exists public.reminders (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  target_id uuid not null,
+  text text not null,
+  link text,
+  remind_at timestamptz not null,
+  done boolean not null default false,
+  sent_at timestamptz,
+  entity text, entity_id uuid,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.activity (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  actor_id uuid default auth.uid(),
+  actor_name text,
+  action text not null,
+  entity text, entity_id uuid,
+  summary text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.login_events (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid(),
+  agency_id uuid,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.approval_links (
+  id uuid primary key default gen_random_uuid(),
+  agency_id uuid not null references public.agencies on delete cascade,
+  token text not null unique,
+  client_id uuid,
+  content_ids uuid[] not null default '{}',
+  expires_at timestamptz not null default now() + interval '30 days',
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now()
+);
+
+-- updated_at
+create or replace function public.touch() returns trigger language plpgsql as $$
+begin new.updated_at := now(); return new; end $$;
+do $$ declare t text; begin
+  foreach t in array array['clients','leads','projects','content','events','tasks','comments','invoices','expenses','services','docs'] loop
+    execute format('drop trigger if exists touch_%1$s on public.%1$s', t);
+    execute format('create trigger touch_%1$s before update on public.%1$s for each row execute function public.touch()', t);
+  end loop;
+end $$;
+
+-- editors/designers/writers may only change their own work fields on content
+create or replace function public.guard_content() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or public.is_staff(old.agency_id) then return new; end if;
+  if old.locked then raise exception 'This item is approved and locked'; end if;
+  new.agency_id := old.agency_id; new.client_id := old.client_id; new.project_id := old.project_id;
+  new.title := old.title; new.fee := old.fee; new.fee_paid := old.fee_paid;
+  new.assignee_id := old.assignee_id; new.reviewer_id := old.reviewer_id;
+  new.soft_date := old.soft_date; new.hard_date := old.hard_date; new.publish_at := old.publish_at;
+  new.approved_at := old.approved_at; new.locked := old.locked; new.brief := old.brief;
+  if new.stage <> old.stage and new.stage in ('approved','published') then
+    raise exception 'Only a manager can approve or publish';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_content on public.content;
+create trigger guard_content before update on public.content for each row execute function public.guard_content();
+
+-- names of clients for everyone in the agency (no money columns)
+create or replace view public.client_directory as
+  select id, agency_id, name, color, industry, ig_handle, status from public.clients
+  where public.is_member(agency_id);
+grant select on public.client_directory to authenticated;
+
+-- can the current user see this content/task (for comments)
+create or replace function public.can_see_entity(a uuid, ent text, eid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_staff(a)
+    or (ent = 'content' and exists (select 1 from content c where c.id = eid and (c.assignee_id = auth.uid() or c.reviewer_id = auth.uid())))
+    or (ent = 'task' and exists (select 1 from tasks t where t.id = eid and (t.assignee_id = auth.uid() or t.created_by = auth.uid())))
+    or (ent = 'doc' and public.is_member(a))
+$$;
+
+-- ---------- row level security ----------
+do $$ declare t text; begin
+  foreach t in array array['profiles','agencies','memberships','invites','clients','leads','projects','content','events','tasks','comments','invoices','expenses','services','docs','notifications','reminders','activity','login_events','approval_links'] loop
+    execute format('alter table public.%I enable row level security', t);
+    -- drop old policies so this file can be re-run
+    execute (select coalesce(string_agg(format('drop policy if exists %I on public.%I;', policyname, t), ' '), 'select 1')
+             from pg_policies where schemaname = 'public' and tablename = t);
+  end loop;
+end $$;
+
+-- profiles
+create policy p_sel on public.profiles for select using (
+  id = auth.uid() or public.is_super_admin() or exists (
+    select 1 from memberships a join memberships b on a.agency_id = b.agency_id
+    where a.user_id = auth.uid() and a.status = 'active' and b.user_id = profiles.id));
+create policy p_upd on public.profiles for update using (id = auth.uid() or public.is_super_admin());
+
+-- agencies
+create policy a_sel on public.agencies for select using (public.is_member(id) or public.is_super_admin());
+create policy a_upd on public.agencies for update using (public.is_admin(id) or public.is_super_admin());
+create policy a_ins on public.agencies for insert with check (public.is_super_admin());
+create policy a_del on public.agencies for delete using (public.is_super_admin());
+
+-- memberships
+create policy m_sel on public.memberships for select using (user_id = auth.uid() or public.is_member(agency_id) or public.is_super_admin());
+create policy m_all on public.memberships for all using (public.is_admin(agency_id) or public.is_super_admin()) with check (public.is_admin(agency_id) or public.is_super_admin());
+
+-- invites
+create policy i_all on public.invites for all using (public.is_admin(agency_id) or public.is_super_admin()) with check (public.is_admin(agency_id) or public.is_super_admin());
+
+-- clients (staff, limited to assigned clients when set)
+create policy c_sel on public.clients for select using (public.is_staff(agency_id) and public.can_client(agency_id, id));
+create policy c_ins on public.clients for insert with check (public.is_staff(agency_id));
+create policy c_upd on public.clients for update using (public.is_staff(agency_id));
+create policy c_del on public.clients for delete using (public.is_admin(agency_id));
+
+-- leads, projects, approval links: staff
+create policy l_all on public.leads for all using (public.is_staff(agency_id)) with check (public.is_staff(agency_id));
+create policy pr_all on public.projects for all using (public.is_staff(agency_id)) with check (public.is_staff(agency_id));
+create policy al_all on public.approval_links for all using (public.is_staff(agency_id)) with check (public.is_staff(agency_id));
+
+-- content
+create policy ct_sel on public.content for select using (
+  (public.is_staff(agency_id) and public.can_client(agency_id, client_id))
+  or (public.is_member(agency_id) and (assignee_id = auth.uid() or reviewer_id = auth.uid())));
+create policy ct_ins on public.content for insert with check (public.is_staff(agency_id));
+create policy ct_upd on public.content for update using (public.is_staff(agency_id) or (public.is_member(agency_id) and assignee_id = auth.uid()));
+create policy ct_del on public.content for delete using (public.is_staff(agency_id));
+
+-- events (calendar)
+create policy e_sel on public.events for select using (public.is_staff(agency_id)
+  or (public.is_member(agency_id) and (auth.uid() = any(attendees) or kind = 'festival')));
+create policy e_mod on public.events for all using (public.is_staff(agency_id)) with check (public.is_staff(agency_id));
+
+-- tasks
+create policy t_sel on public.tasks for select using (public.is_staff(agency_id)
+  or (public.is_member(agency_id) and (assignee_id = auth.uid() or created_by = auth.uid())));
+create policy t_ins on public.tasks for insert with check (public.is_member(agency_id));
+create policy t_upd on public.tasks for update using (public.is_staff(agency_id)
+  or (public.is_member(agency_id) and (assignee_id = auth.uid() or created_by = auth.uid())));
+create policy t_del on public.tasks for delete using (public.is_staff(agency_id) or created_by = auth.uid());
+
+-- comments
+create policy cm_sel on public.comments for select using (public.can_see_entity(agency_id, entity, entity_id));
+create policy cm_ins on public.comments for insert with check (public.can_see_entity(agency_id, entity, entity_id) and author_id = auth.uid());
+create policy cm_upd on public.comments for update using (author_id = auth.uid() or public.is_staff(agency_id));
+create policy cm_del on public.comments for delete using (author_id = auth.uid() or public.is_admin(agency_id));
+
+-- money
+create policy inv_all on public.invoices for all using (public.can_money(agency_id)) with check (public.can_money(agency_id));
+create policy ex_sel on public.expenses for select using (public.can_money(agency_id) or (public.is_member(agency_id) and member_id = auth.uid()));
+create policy ex_mod on public.expenses for all using (public.can_money(agency_id)) with check (public.can_money(agency_id));
+create policy sv_sel on public.services for select using (public.is_staff(agency_id));
+create policy sv_mod on public.services for all using (public.can_money(agency_id)) with check (public.can_money(agency_id));
+
+-- docs
+create policy d_sel on public.docs for select using (public.is_member(agency_id) and (
+  visibility = 'team' or (visibility = 'staff' and public.is_staff(agency_id)) or created_by = auth.uid()));
+create policy d_ins on public.docs for insert with check (public.is_member(agency_id));
+create policy d_upd on public.docs for update using (public.is_staff(agency_id) or created_by = auth.uid());
+create policy d_del on public.docs for delete using (public.is_admin(agency_id) or created_by = auth.uid());
+
+-- notifications & reminders
+create policy n_sel on public.notifications for select using (user_id = auth.uid());
+create policy n_upd on public.notifications for update using (user_id = auth.uid());
+create policy n_del on public.notifications for delete using (user_id = auth.uid());
+create policy n_ins on public.notifications for insert with check (agency_id is not null and public.is_member(agency_id));
+create policy r_sel on public.reminders for select using (target_id = auth.uid() or created_by = auth.uid() or public.is_staff(agency_id));
+create policy r_ins on public.reminders for insert with check (public.is_member(agency_id));
+create policy r_upd on public.reminders for update using (target_id = auth.uid() or created_by = auth.uid());
+create policy r_del on public.reminders for delete using (created_by = auth.uid() or public.is_staff(agency_id));
+
+-- audit log & logins
+create policy ac_sel on public.activity for select using (public.is_admin(agency_id) or public.is_super_admin());
+create policy ac_ins on public.activity for insert with check (public.is_member(agency_id));
+create policy le_ins on public.login_events for insert with check (user_id = auth.uid());
+create policy le_sel on public.login_events for select using (user_id = auth.uid() or public.is_super_admin()
+  or (agency_id is not null and public.is_admin(agency_id)));
+
+-- ---------- live updates ----------
+do $$ declare t text; begin
+  foreach t in array array['content','tasks','comments','notifications','events','leads','clients','invoices','expenses','docs','memberships'] loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception when duplicate_object then null;
+    end;
+  end loop;
+end $$;
