@@ -21,6 +21,7 @@ export default function Login() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const otpOn = process.env.NEXT_PUBLIC_PHONE_OTP === '1';
+  const emailOtpOn = process.env.NEXT_PUBLIC_EMAIL_OTP === '1'; // switch on once email (SMTP) is set up
 
   useEffect(() => { if (ready && session) r.replace('/'); }, [ready, session, r]);
   useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
@@ -81,8 +82,8 @@ export default function Login() {
           {err && <div className="note bad">{err}</div>}
           <button className="btn pri full" disabled={busy}><LogIn />{busy ? 'Logging in…' : 'Log in'}</button>
           <button type="button" className="btn ghost" onClick={() => { setMode('forgot'); setErr(''); }}>Forgot password?</button>
-          <div className="or">or</div>
-          <button type="button" className="btn full" onClick={() => { setMode('eotp'); setSent(false); setErr(''); }}><KeyRound />Email me a login code</button>
+          {emailOtpOn && <><div className="or">or</div>
+          <button type="button" className="btn full" onClick={() => { setMode('eotp'); setSent(false); setErr(''); }}><KeyRound />Email me a login code</button></>}
           {otpOn && <><button type="button" className="btn full" onClick={() => { setMode('otp'); setErr(''); }}><Smartphone />Log in with phone OTP</button></>}
           <p className="small muted">New here? Your agency owner sends you an invite link by email or WhatsApp.</p>
         </form>
