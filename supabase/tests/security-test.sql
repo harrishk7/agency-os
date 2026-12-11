@@ -108,6 +108,7 @@ do $$ begin insert into notifications (agency_id, user_id, title) values ('eeeee
 reset role;
 
 -- ---------- deactivated member & paused workspace ----------
+select set_config('request.jwt.claims', '', false), set_config('request.jwt.claim.sub', '', false);  -- act as the platform again
 update memberships set status = 'deactivated' where user_id = 'eeeeeeee-0000-0000-0000-000000000004';
 update agencies set status = 'paused' where id = 'eeeeeeee-0000-0000-0000-00000000000b';
 set role authenticated;
@@ -118,6 +119,7 @@ insert into _r (who, test, expected, actual) select 'Paused workspace owner', 'l
 reset role;
 
 -- ---------- clean up everything this test made ----------
+select set_config('request.jwt.claims', '', false), set_config('request.jwt.claim.sub', '', false);
 delete from agencies where id in ('eeeeeeee-0000-0000-0000-00000000000a', 'eeeeeeee-0000-0000-0000-00000000000b');
 delete from auth.users where email like 'test-%@agencyos.test';
 insert into _r (who, test, expected, actual) select 'Cleanup', 'test data removed', '0', ((select count(*) from agencies where name like 'TEST Agency%') + (select count(*) from profiles where email like 'test-%@agencyos.test'))::text;
