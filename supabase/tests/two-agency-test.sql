@@ -126,7 +126,8 @@ do $$ declare ok int := 0; begin
 end $$;
 -- storage: upload into A's folder
 do $$ declare ok int := 0; begin
-  begin insert into storage.objects (bucket_id, name, owner) values ('uploads', 'ffffffff-0000-0000-0000-00000000000a/mood/planted.png', 'ffffffff-0000-0000-0000-000000000003'); ok := 1; exception when others then null; end;
+  -- if the upload is allowed we note it, then undo it straight away (variables survive the undo)
+  begin insert into storage.objects (bucket_id, name, owner) values ('uploads', 'ffffffff-0000-0000-0000-00000000000a/mood/planted.png', 'ffffffff-0000-0000-0000-000000000003'); ok := 1; raise exception 'undo'; exception when others then null; end;
   insert into _r (area, test, expected, actual) values ('B attacks A', 'upload a file into A''s folder', '0 uploaded', ok || ' uploaded');
 end $$;
 
@@ -151,7 +152,6 @@ insert into _r (area, test, expected, actual) select 'A afterwards', 'A''s reel 
 insert into _r (area, test, expected, actual) select 'A afterwards', 'A''s team still 2 people', '2', count(*)::text from memberships where agency_id = 'ffffffff-0000-0000-0000-00000000000a';
 
 -- ============ clean up ============
-delete from storage.objects where name like 'ffffffff-0000-0000-0000-00000000000%';
 delete from agencies where id in ('ffffffff-0000-0000-0000-00000000000a', 'ffffffff-0000-0000-0000-00000000000b');
 delete from auth.users where id::text like 'ffffffff-0000-0000-0000-00000000000%';
 insert into _r (area, test, expected, actual) select 'Cleanup', 'test data removed', '0',
