@@ -185,7 +185,7 @@ export function TaskEditor({ id, preset, close }: { id?: string; preset?: any; c
     </Drawer>
   );
 }
-const addMonth = (s: string) => { const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m, Math.min(d, 28)); return dt.toISOString().slice(0, 10); };
+const addMonth = (s: string) => { const [y, m, d] = s.split('-').map(Number); const last = new Date(y, m + 1, 0).getDate(); const dt = new Date(y, m, Math.min(d, last)); return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`; };
 
 // ---------- reminder ----------
 export function ReminderEditor({ preset, close }: { preset?: any; close: () => void }) {

@@ -1,6 +1,6 @@
 'use client';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { sb } from './supabase';
+import { sb, onChanged } from './supabase';
 import { DEFAULT_SETTINGS, STAFF } from './utils';
 
 type Ctx = {
@@ -47,7 +47,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const tRef = useRef<any>(null);
 
   const toast = useCallback((m: string, bad?: boolean) => {
-    setToastMsg({ m, bad }); clearTimeout(tRef.current); tRef.current = setTimeout(() => setToastMsg(null), 2800);
+    setToastMsg({ m, bad }); clearTimeout(tRef.current); tRef.current = setTimeout(() => setToastMsg(null), bad ? 9000 : 2800);
   }, []);
   globalToast = toast;
 
@@ -88,6 +88,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMembers((data || []).map((m: any) => ({ ...m, name: m.profile?.full_name || m.profile?.email || 'Member' })));
   }, [agencyId]);
   useEffect(() => { reloadMembers(); }, [reloadMembers]);
+  useEffect(() => onChanged((t) => {
+    if (t === 'memberships' || t === 'profiles' || t === '*') reloadMembers();
+    if (t === 'agencies' || t === 'profiles' || t === '*') loadMe(session);
+  }), [reloadMembers, loadMe, session]);
 
   const value: Ctx = {
     ready, session, profile, memberships, agency, role, settings, members,
@@ -100,7 +104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppCtx.Provider value={value}>
       {children}
-      <div className={'toast' + (toastMsg ? ' on' : '') + (toastMsg?.bad ? ' bad' : '')} role="status" aria-live="polite">{toastMsg?.m}</div>
+      <div className={'toast' + (toastMsg ? ' on' : '') + (toastMsg?.bad ? ' bad' : '')} role={toastMsg?.bad ? 'alert' : 'status'} aria-live="polite" onClick={() => setToastMsg(null)} style={toastMsg ? { pointerEvents: 'auto', cursor: 'pointer' } : undefined}>{toastMsg?.m}{toastMsg?.bad ? <span style={{ marginLeft: 12, opacity: .8, fontSize: 12 }}>✕</span> : null}</div>
     </AppCtx.Provider>
   );
 }
@@ -120,6 +124,7 @@ export function useRows<T = any>(table: string, opts: { order?: string; asc?: bo
     setRows((data as any) || []); setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agency?.id, table, enabled, ...(opts.deps || [])]);
+  useEffect(() => onChanged((t) => { if (t === table || t === '*') load(); }), [load, table]);
   useEffect(() => {
     load();
     if (!agency || !enabled) return;

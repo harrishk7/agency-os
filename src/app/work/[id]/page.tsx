@@ -10,7 +10,7 @@ import { Modal, Chip, Empty, Avatar } from '@/components/ui';
 import { useEditors, useClientList } from '@/components/editors';
 import { useMemberMap, StageChip } from '@/components/bits';
 import { useApp, useDb, useRows } from '@/lib/store';
-import { sb } from '@/lib/supabase';
+import { sb, onChanged } from '@/lib/supabase';
 import { fdateY, fmtLabel, platLabel, ago, wa, inr, cx } from '@/lib/utils';
 import { embedOf } from '@/lib/embed';
 
@@ -55,7 +55,8 @@ function Page() {
   useEffect(() => {
     load();
     const ch = sb().channel('content-' + id).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'content', filter: `id=eq.${id}` }, (p: any) => setC(p.new)).subscribe();
-    return () => { sb().removeChannel(ch); };
+    const off = onChanged((t) => { if (t === 'content' || t === '*') load(); });
+    return () => { sb().removeChannel(ch); off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   const client = useMemo(() => clients.find((x: any) => x.id === c?.client_id), [clients, c]);

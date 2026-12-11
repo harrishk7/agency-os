@@ -3,17 +3,17 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Pencil, MessageCircle, Plus, Receipt, FileText, Download, ExternalLink, Trash2, FolderOpen, ChevronLeft, ChevronRight, Check, FilePlus2 } from 'lucide-react';
-import { Shell } from '@/components/shell';
+import { Shell, RoleGate } from '@/components/shell';
 import { Tabs, Empty, Chip, Track, Modal, Form, confirmBox } from '@/components/ui';
 import { useEditors } from '@/components/editors';
 import { useMemberMap, StageChip, DueChip, FormatIcon, Person } from '@/components/bits';
 import { useApp, useDb, useRows } from '@/lib/store';
 import { useMoney } from '@/lib/money';
-import { sb } from '@/lib/supabase';
+import { sb, onChanged } from '@/lib/supabase';
 import { makePDF } from '@/lib/pdf';
 import { inr, rs, sum, thisMonth, shiftMonth, mLabel, fdate, fdateY, localDate, fmtLabel, wa, ago, iso, pd, today, uid, FORMATS, cx } from '@/lib/utils';
 
-export default function ClientPage() { return <Shell title="Client"><Suspense><CP /></Suspense></Shell>; }
+export default function ClientPage() { return <Shell title="Client"><Suspense><RoleGate cap="clients"><CP /></RoleGate></Suspense></Shell>; }
 
 function CP() {
   const { id } = useParams<{ id: string }>();
@@ -38,6 +38,7 @@ function CP() {
 
   const load = async () => { const { data } = await sb().from('clients').select('*').eq('id', id).single(); setC(data); };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+  useEffect(() => onChanged((t) => { if (t === 'clients' || t === '*') load(); }), /* eslint-disable-next-line */ [id]);
   useEffect(() => { if (c) setRep(c.report_notes?.[ym] || {}); }, [c, ym]);
   if (!c) return <div className="loading">Loading client…</div>;
 

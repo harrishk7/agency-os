@@ -7,7 +7,7 @@ import {
   FileText, Zap, Settings, Shield, Search, Bell, Plus, LogOut, Ellipsis, Receipt, AlarmClock, CalendarPlus, UserPlus,
 } from 'lucide-react';
 import { useApp, useRows } from '@/lib/store';
-import { sb } from '@/lib/supabase';
+import { sb, onPending } from '@/lib/supabase';
 import { ROLE_LABEL, cx } from '@/lib/utils';
 import { Avatar, Modal } from './ui';
 import { EditorProvider, useEditors } from './editors';
@@ -50,6 +50,8 @@ function Frame({ children, title, actions }: { children: React.ReactNode; title?
   const [cmd, setCmd] = useState(false);
   const [menu, setMenu] = useState(false);
   const [more, setMore] = useState(false);
+  const [saving, setSaving] = useState(0);
+  useEffect(() => onPending(setSaving), []);
   const { rows: unread } = useRows('notifications', { filter: (q) => q.eq('user_id', profile?.id).is('read_at', null).eq('done', false), enabled: !!profile && !!agency, select: 'id' });
 
   useEffect(() => {
@@ -134,6 +136,7 @@ function Frame({ children, title, actions }: { children: React.ReactNode; title?
       <div className="main">
         <header className="top">
           <h1>{pageTitle}</h1>
+          {saving > 0 && <span className="chip warn" role="status" aria-live="polite">Saving…</span>}
           {actions}
           <button className="searchbtn" onClick={() => setCmd(true)}><Search />Search or run a command<kbd>⌘K</kbd></button>
           <Link href="/inbox" className="btn icon ghost bell" aria-label={`Inbox, ${unread.length} unread`}><Bell />{unread.length > 0 && <span className="n">{unread.length}</span>}</Link>
@@ -145,6 +148,7 @@ function Frame({ children, title, actions }: { children: React.ReactNode; title?
         <header className="mtop">
           <div className="brand" style={{ padding: 0 }}><div className="mk">{(agency?.name || 'A')[0]}</div></div>
           <h1>{pageTitle}</h1>
+          {saving > 0 && <span className="chip warn" role="status">Saving…</span>}
           <button className="btn icon" onClick={() => setCmd(true)} aria-label="Search"><Search /></button>
           <Link href="/inbox" className="btn icon bell" aria-label="Inbox"><Bell />{unread.length > 0 && <span className="n">{unread.length}</span>}</Link>
         </header>
@@ -239,4 +243,15 @@ function CommandBar({ close, nav, quick }: { close: () => void; nav: NavItem[]; 
       </div>
     </div>
   );
+}
+
+/** show a page only to roles that may use it */
+export function RoleGate({ cap, children }: { cap: string; children: React.ReactNode }) {
+  const { caps } = useApp();
+  if (!caps[cap]) return (
+    <div className="card"><div className="empty"><Shield /><b>Not available for your role</b>
+      <span>This page is for owners and managers. Your work is in My Work.</span>
+      <Link className="btn pri" href="/my-work">Open My Work</Link></div></div>
+  );
+  return <>{children}</>;
 }

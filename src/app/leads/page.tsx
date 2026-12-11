@@ -2,14 +2,14 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Plus, Kanban, List, Link2, Copy } from 'lucide-react';
-import { Shell } from '@/components/shell';
+import { Shell, RoleGate } from '@/components/shell';
 import { Seg, Empty, Chip, Modal } from '@/components/ui';
 import { useEditors, leadWon } from '@/components/editors';
 import { useMemberMap, Person } from '@/components/bits';
 import { useApp, useDb, useRows } from '@/lib/store';
 import { L_STAGES, SOURCES, inr, sum, today, fdate, cx } from '@/lib/utils';
 
-export default function Leads() { return <Shell title="Leads"><Suspense><L /></Suspense></Shell>; }
+export default function Leads() { return <Shell title="Leads"><Suspense><RoleGate cap="leads"><L /></RoleGate></Suspense></Shell>; }
 
 function L() {
   const { members, settings, agency, toast, profile } = useApp();

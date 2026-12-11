@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, LayoutGrid, List } from 'lucide-react';
-import { Shell } from '@/components/shell';
+import { Shell, RoleGate } from '@/components/shell';
 import { Empty, Chip, Track, Seg } from '@/components/ui';
 import { useEditors } from '@/components/editors';
 import { useMemberMap } from '@/components/bits';
@@ -10,7 +10,7 @@ import { useApp, useRows } from '@/lib/store';
 import { useMoney } from '@/lib/money';
 import { inr, sum, thisMonth, fdate, localDate, today, addDays } from '@/lib/utils';
 
-export default function Clients() { return <Shell title="Clients"><C /></Shell>; }
+export default function Clients() { return <Shell title="Clients"><RoleGate cap="clients"><C /></RoleGate></Shell>; }
 
 function C() {
   const { caps } = useApp();

@@ -542,7 +542,7 @@ create policy le_sel on public.login_events for select using (user_id = auth.uid
 
 -- ---------- live updates ----------
 do $$ declare t text; begin
-  foreach t in array array['content','tasks','comments','notifications','events','leads','clients','invoices','expenses','docs','memberships'] loop
+  foreach t in array array['content','tasks','comments','notifications','events','leads','clients','invoices','expenses','docs','memberships','projects','services','reminders','invites','activity','approval_links'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
