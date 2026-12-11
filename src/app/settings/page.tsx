@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Check, UserPlus, Copy, MessageCircle, Trash2, Plus, Ban, RotateCcw, LogOut, KeyRound, Download, ImagePlus, X } from 'lucide-react';
+import { Check, UserPlus, Copy, MessageCircle, Trash2, Plus, Ban, RotateCcw, LogOut, KeyRound, Download, ImagePlus, X, Mail } from 'lucide-react';
 import { uploadImage } from '@/components/moodboard';
 import { designOf, TEMPLATES, INV_COLORS, SHOW } from '@/lib/invoice';
 import { Shell } from '@/components/shell';
@@ -61,6 +61,20 @@ function Agency() {
       <div className="row"><UploadBtn label="Upload logo" folder="brand" onDone={(url) => setS({ ...s, logo: url })} />{s.logo && <img src={s.logo} alt="Logo" style={{ height: 36, borderRadius: 6 }} />}</div>
       <div className="row"><button className="btn pri" onClick={save}><Check />Save settings</button></div></div>
     <InvoiceDesign />
+    <EmailCheck />
+  </div>;
+}
+
+function EmailCheck() {
+  const { toast } = useApp();
+  const [st, setSt] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { fetch('/api/status').then((r) => r.json()).then(setSt).catch(() => {}); }, []);
+  const test = async () => { setBusy(true); try { const d = await api('/api/test-email', {}); toast('Test email sent to ' + d.to, false); } catch (e: any) { toast(e.message, true); } setBusy(false); };
+  return <div className="card pad col">
+    <h3>Email</h3>
+    {st && (st.email ? <p className="small">Sending from <b>{st.from}</b> via {st.email_mode === 'smtp' ? 'SMTP' : 'Resend'}. Invites, reminders, weekly summaries and login codes go out by email.</p> : <div className="note warn small">Email isn't set up yet, so invites and reminders only show inside the app. Add SMTP or Resend settings in Vercel (see the README).</div>)}
+    <div className="row"><button className="btn" disabled={busy || !st?.email} onClick={test}><Mail />{busy ? 'Sending…' : 'Send me a test email'}</button></div>
   </div>;
 }
 

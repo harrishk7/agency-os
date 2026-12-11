@@ -25,8 +25,9 @@ Built with Next.js, Supabase (database, login, live updates) and Vercel (hosting
 | `NEXT_PUBLIC_APP_URL` | your Vercel address, e.g. `https://agency-os.vercel.app` | no |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API keys → **secret** key | **yes** |
 | `CRON_SECRET` | any long random text, e.g. from a password generator | **yes** |
-| `RESEND_API_KEY` | from resend.com (free) — optional, turns on emails | **yes** |
-| `EMAIL_FROM` | `Agency OS <onboarding@resend.dev>` until you verify your own domain in Resend | no |
+| `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` | any SMTP mailbox (see *Email* below) — turns on emails | `SMTP_PASS` **yes** |
+| `RESEND_API_KEY` | alternative to SMTP: from resend.com | **yes** |
+| `EMAIL_FROM` | e.g. `Agency OS <you@gmail.com>` | no |
 | `NEXT_PUBLIC_PHONE_OTP` | `0` (set `1` after connecting an SMS provider in Supabase) | no |
 
 3. Press **Deploy**.
@@ -44,6 +45,19 @@ In **Super admin** → **New agency**: enter the agency name and its owner's ema
 - **Docs → Add starter templates**.
 
 ---
+
+## Email and login codes
+
+Agency OS sends two kinds of email:
+
+1. **App emails** (invites, reminders, weekly summary) — sent by the app using the `SMTP_*` or `RESEND_API_KEY` variables in Vercel.
+2. **Login emails** (6-digit login code, password reset) — sent by Supabase. In Supabase → Authentication → Emails → SMTP Settings, turn on custom SMTP and enter the same mailbox details. Without this, Supabase's built-in sender only reaches people on your Supabase team and is limited to a few emails an hour.
+
+**No domain yet? Use Gmail.** Turn on 2-Step Verification for the Gmail account, create an *App password* (Google Account → Security → App passwords), then use host `smtp.gmail.com`, port `465`, user = the Gmail address, password = the 16-letter app password. Gmail allows about 500 emails a day.
+
+**Own a domain?** Use Resend: add the domain in Resend, add its DNS records, then either set `RESEND_API_KEY` or use Resend's SMTP (host `smtp.resend.com`, port `465`, user `resend`, password = API key).
+
+Check it from Settings → Agency & letterhead → *Send me a test email*.
 
 ## Reminders
 Vercel's free plan runs the reminder check once a day (8 AM India time, see `vercel.json`).

@@ -51,10 +51,32 @@ async function loadOne(table: string, id?: string) {
   const { data } = await sb().from(table).select('*').eq('id', id).single();
   return data;
 }
+// remembers what the record looked like when the form opened, so a save sends only what you changed
 function useRecord(table: string, id: string | undefined, blank: () => any) {
   const [rec, setRec] = useState<any>(id ? null : blank());
-  useEffect(() => { if (id) loadOne(table, id).then((d) => setRec(d || blank())); /* eslint-disable-next-line */ }, [id, table]);
-  return [rec, setRec] as const;
+  const [orig, setOrig] = useState<any>(null);
+  useEffect(() => { if (id) loadOne(table, id).then((d) => { setRec(d || blank()); setOrig(d || null); }); /* eslint-disable-next-line */ }, [id, table]);
+  return [rec, setRec, orig] as const;
+}
+
+const SKIP = new Set(['id', 'created_at', 'updated_at', 'agency_id', 'created_by']);
+const same = (a: any, b: any) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** save only the fields that changed; if someone else changed one of them meanwhile, ask before overwriting */
+export async function saveChanges(db: ReturnType<typeof useDb>, table: string, id: string, orig: any, next: any, quiet = false) {
+  const changed: Record<string, any> = {};
+  for (const k of Object.keys(next)) if (!SKIP.has(k) && !same(next[k], orig?.[k])) changed[k] = next[k];
+  if (!Object.keys(changed).length) { if (!quiet) toastNow('No changes to save', false); return orig || next; }
+  if (orig) {
+    const { data: cur } = await sb().from(table).select('*').eq('id', id).maybeSingle();
+    if (!cur) { toastNow('This was deleted by someone else.'); return null; }
+    const clash = Object.keys(changed).filter((k) => !same(cur[k], orig[k]) && !same(cur[k], changed[k]));
+    if (clash.length) {
+      const names = clash.map((k) => k.replace(/_id$/, '').replace(/_/g, ' ')).join(', ');
+      if (!(await confirmBox(`Someone else changed ${names} while you were editing`, 'Save mine anyway', 'Saving replaces their change with yours. Cancel to keep theirs.'))) return null;
+    }
+  }
+  return db.update(table, id, changed, quiet);
 }
 
 export function celebrate() {
@@ -91,7 +113,7 @@ export function ContentEditor({ id, preset, close }: { id?: string; preset?: any
   const db = useDb();
   const clients = useClientList();
   const people = useMemberOpts();
-  const [c, setC] = useRecord('content', id, () => ({ title: '', format: 'reel', platform: 'instagram', stage: 'idea', links: {}, ...preset }));
+  const [c, setC, origC] = useRecord('content', id, () => ({ title: '', format: 'reel', platform: 'instagram', stage: 'idea', links: {}, ...preset }));
   if (!c) return null;
   const isNew = !id;
   const fs: F[] = [
@@ -115,7 +137,7 @@ export function ContentEditor({ id, preset, close }: { id?: string; preset?: any
     const miss = missing(fs, c); if (miss.length) return toastNow('Fill in: ' + miss.join(', '));
     const prev = id ? await loadOne('content', id) : null;
     const row = { ...c }; delete row.id; delete row.created_at; delete row.updated_at;
-    const saved = isNew ? await db.insert('content', row) : await db.update('content', id!, row);
+    const saved = isNew ? await db.insert('content', row) : await saveChanges(db, 'content', id!, origC, row);
     if (!saved) return;
     if (c.assignee_id && settings.automations.assign_notify && (!prev || prev.assignee_id !== c.assignee_id))
       await db.notify([c.assignee_id], { type: 'assign', title: `New work: ${c.title}`, body: c.hard_date ? `Hard deadline ${fdateY(c.hard_date)}` : 'Open it for the brief', link: '/work/' + saved.id });
@@ -143,7 +165,7 @@ export function TaskEditor({ id, preset, close }: { id?: string; preset?: any; c
   const db = useDb();
   const clients = useClientList();
   const people = useMemberOpts();
-  const [t, setT] = useRecord('tasks', id, () => ({ title: '', status: 'todo', priority: 'normal', assignee_id: profile?.id, checklist: [], ...preset }));
+  const [t, setT, origT] = useRecord('tasks', id, () => ({ title: '', status: 'todo', priority: 'normal', assignee_id: profile?.id, checklist: [], ...preset }));
   const [item, setItem] = useState('');
   if (!t) return null;
   const isNew = !id;
@@ -161,7 +183,7 @@ export function TaskEditor({ id, preset, close }: { id?: string; preset?: any; c
     if (!t.title?.trim()) return toastNow('Write the task first');
     const prev = id ? await loadOne('tasks', id) : null;
     const row = { ...t, done_at: t.status === 'done' ? (prev?.done_at || new Date().toISOString()) : null }; delete row.id; delete row.created_at; delete row.updated_at;
-    const saved = isNew ? await db.insert('tasks', row) : await db.update('tasks', id!, row);
+    const saved = isNew ? await db.insert('tasks', row) : await saveChanges(db, 'tasks', id!, origT, row);
     if (!saved) return;
     if (t.assignee_id && (!prev || prev.assignee_id !== t.assignee_id)) await db.notify([t.assignee_id], { type: 'task', title: `Task for you: ${t.title}`, body: t.due_date ? 'Due ' + fdateY(t.due_date) : undefined, link: '/tasks?open=' + saved.id });
     if (prev && prev.status !== 'done' && t.status === 'done' && t.repeat) {
@@ -228,7 +250,7 @@ export function EventEditor({ id, preset, close }: { id?: string; preset?: any; 
   const db = useDb();
   const clients = useClientList();
   const at10 = (d: string) => { const x = new Date(d + 'T10:00:00'); return x.toISOString(); };
-  const [e, setE] = useRecord('events', id, () => ({ kind: 'shoot', title: '', start_at: at10(preset?.date || today()), attendees: [], all_day: false, ...preset }));
+  const [e, setE, origE] = useRecord('events', id, () => ({ kind: 'shoot', title: '', start_at: at10(preset?.date || today()), attendees: [], all_day: false, ...preset }));
   if (!e) return null;
   const isNew = !id;
   const fs: F[] = [
@@ -244,7 +266,7 @@ export function EventEditor({ id, preset, close }: { id?: string; preset?: any; 
   const save = async () => {
     const miss = missing(fs, e); if (miss.length) return toastNow('Fill in: ' + miss.join(', '));
     const row = { ...e }; delete row.id; delete row.date; delete row.created_at; delete row.updated_at;
-    const saved = isNew ? await db.insert('events', row) : await db.update('events', id!, row);
+    const saved = isNew ? await db.insert('events', row) : await saveChanges(db, 'events', id!, origE, row);
     if (saved && e.attendees?.length) await db.notify(e.attendees, { type: 'event', title: `${EVENT_KINDS.find((k) => k.k === e.kind)?.l}: ${e.title}`, body: new Date(e.start_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }), link: '/calendar' });
     if (saved) close();
   };
@@ -261,7 +283,7 @@ export function EventEditor({ id, preset, close }: { id?: string; preset?: any; 
 export function LeadEditor({ id, preset, close }: { id?: string; preset?: any; close: () => void }) {
   const { profile, members, settings, agency } = useApp();
   const db = useDb();
-  const [l, setL] = useRecord('leads', id, () => ({ company: '', stage: 'new', source: 'Instagram', temp: 'warm', owner_id: profile?.id, next_date: addDays(today(), 2), log: [], state: settings.state, ...preset }));
+  const [l, setL, origL] = useRecord('leads', id, () => ({ company: '', stage: 'new', source: 'Instagram', temp: 'warm', owner_id: profile?.id, next_date: addDays(today(), 2), log: [], state: settings.state, ...preset }));
   const [act, setAct] = useState<any>({ type: 'Call', text: '', next: addDays(today(), 3) });
   if (!l) return null;
   const isNew = !id;
@@ -282,7 +304,7 @@ export function LeadEditor({ id, preset, close }: { id?: string; preset?: any; c
     if (!v.company?.trim()) return toastNow('Company is required');
     const prev = id ? await loadOne('leads', id) : null;
     const row = { ...v }; delete row.id; delete row.created_at; delete row.updated_at;
-    const saved = isNew ? await db.insert('leads', row) : await db.update('leads', id!, row);
+    const saved = isNew ? await db.insert('leads', row) : await saveChanges(db, 'leads', id!, origL, row);
     if (!saved) return null;
     if (prev && prev.stage !== 'won' && v.stage === 'won') await won(saved);
     return saved;
@@ -338,7 +360,7 @@ export async function leadWon(lead: any, db: any, members: any[], settings: any)
 export function ClientEditor({ id, preset, close }: { id?: string; preset?: any; close: () => void }) {
   const { profile, members, settings } = useApp();
   const db = useDb();
-  const [c, setC] = useRecord('clients', id, () => ({ name: '', status: 'active', contract: 'retainer', owner_id: profile?.id, start_date: today(), state: settings.state, color: CLIENT_COLORS[0], approval_mode: 'single', contacts: [], monthly_target: {}, deliverables: [], ...preset }));
+  const [c, setC, origC] = useRecord('clients', id, () => ({ name: '', status: 'active', contract: 'retainer', owner_id: profile?.id, start_date: today(), state: settings.state, color: CLIENT_COLORS[0], approval_mode: 'single', contacts: [], monthly_target: {}, deliverables: [], ...preset }));
   const { rows: services } = useRows('services', { order: 'name', asc: true });
   if (!c) return null;
   const dels: Deliverable[] = Array.isArray(c.deliverables) && c.deliverables.length ? c.deliverables : deliverablesOf(c);
@@ -367,7 +389,7 @@ export function ClientEditor({ id, preset, close }: { id?: string; preset?: any;
     const monthly_target: Record<string, number> = {};
     list.filter((d) => d.format && d.freq === 'month').forEach((d) => { monthly_target[d.format!] = (monthly_target[d.format!] || 0) + d.qty; });
     const row = { ...c, deliverables: list, monthly_target }; delete row.id; delete row.created_at; delete row.updated_at;
-    const saved = isNew ? await db.insert('clients', row) : await db.update('clients', id!, row);
+    const saved = isNew ? await db.insert('clients', row) : await saveChanges(db, 'clients', id!, origC, row);
     if (saved) { close(); if (isNew) location.href = '/clients/' + saved.id; }
   };
   return (
@@ -414,7 +436,7 @@ export function ExpenseEditor({ id, preset, close }: { id?: string; preset?: any
   const db = useDb();
   const clients = useClientList();
   const people = useMemberOpts(false);
-  const [e, setE] = useRecord('expenses', id, () => ({ date: today(), category: 'Tools & subscriptions', mode: 'UPI', paid: true, ...preset }));
+  const [e, setE, origE] = useRecord('expenses', id, () => ({ date: today(), category: 'Tools & subscriptions', mode: 'UPI', paid: true, ...preset }));
   if (!e) return null;
   const isNew = !id;
   const fs: F[] = [
@@ -428,7 +450,7 @@ export function ExpenseEditor({ id, preset, close }: { id?: string; preset?: any
   const save = async () => {
     const miss = missing(fs, e); if (miss.length) return toastNow('Fill in: ' + miss.join(', '));
     const row = { ...e }; delete row.id; delete row.created_at; delete row.updated_at;
-    const saved = isNew ? await db.insert('expenses', row) : await db.update('expenses', id!, row);
+    const saved = isNew ? await db.insert('expenses', row) : await saveChanges(db, 'expenses', id!, origE, row);
     if (saved) close();
   };
   return (

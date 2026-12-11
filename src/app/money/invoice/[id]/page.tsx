@@ -6,7 +6,7 @@ import { ArrowLeft, Plus, X, Save, Send, Download, MessageCircle, IndianRupee, B
 import { designOf, TEMPLATES, INV_COLORS, SHOW, upiLink, qrDataUrl, imageData } from '@/lib/invoice';
 import { Shell } from '@/components/shell';
 import { Modal, Chip, Form, confirmBox, Empty } from '@/components/ui';
-import { celebrate } from '@/components/editors';
+import { celebrate, saveChanges } from '@/components/editors';
 import { useApp, useDb, useRows } from '@/lib/store';
 import { useMoney, nextInvoiceNo } from '@/lib/money';
 import { sb } from '@/lib/supabase';
@@ -31,6 +31,7 @@ function Inv() {
   const [d, setD] = useState<any>(null);
   const [pay, setPay] = useState<any>(null);
   const [qr, setQr] = useState('');
+  const [orig, setOrig] = useState<any>(null);
   const [showDesign, setShowDesign] = useState(false);
 
   useEffect(() => {
@@ -38,7 +39,7 @@ function Inv() {
       if (money.loading) return;
       let cp: any = null; try { if (sp.get('copy')) { cp = JSON.parse(sessionStorage.getItem('inv-copy') || 'null'); sessionStorage.removeItem('inv-copy'); } } catch {}
       setD((v: any) => v || cp || { number: nextInvoiceNo(money.invoices, settings.inv_prefix), client_id: sp.get('client') || '', type: 'Retainer', issue_date: today(), due_date: addDays(today(), +settings.pay_days || 7), period: thisMonth(), status: 'draft', lines: [{ desc: '', qty: 1, rate: 0, gst: 18, sac: '998361' }], discount: 0, notes: settings.inv_notes, payments: [] });
-    } else sb().from('invoices').select('*').eq('id', id).single().then(({ data }) => setD(data || 'missing'));
+    } else sb().from('invoices').select('*').eq('id', id).single().then(({ data }) => { setD(data || 'missing'); setOrig(data || null); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, money.loading]);
   const client = useMemo(() => clients.find((c: any) => c.id === d?.client_id), [clients, d?.client_id]);
@@ -82,8 +83,28 @@ function Inv() {
     if (!isNew && !locked && money.invoices.some((i: any) => i.number === d.number && i.id !== d.id)) return toast('That invoice number is already used', true);
     const row: any = { ...d, lines }; delete row.id; delete row.created_at; delete row.updated_at;
     if (issue) { row.status = 'sent'; row.sent_at = new Date().toISOString(); }
-    const s = isNew ? await db.insert('invoices', row, true) : await db.update('invoices', d.id, row, true);
+    let s: any = null;
+    if (isNew) {
+      // two people may create an invoice at the same moment: if the number was just taken, use the next free one
+      for (let tries = 0; tries < 5 && !s; tries++) {
+        const { data, error } = await sb().from('invoices').insert({ ...row, agency_id: agency.id }).select().single();
+        if (!error) { s = data; break; }
+        if (error.code !== '23505') return toast(error.message, true);
+        const { data: all } = await sb().from('invoices').select('number').eq('agency_id', agency.id);
+        const next = nextInvoiceNo(all || [], settings.inv_prefix, row.issue_date);
+        if (tries === 0 && !sp.get('copy')) toast(`${row.number} was just used by someone else, saved as ${next}`, false);
+        row.number = next;
+      }
+      if (!s) return toast('Could not get a free invoice number. Try again.', true);
+    } else {
+      if (row.number !== orig?.number) {
+        const { data: taken } = await sb().from('invoices').select('id').eq('agency_id', agency.id).eq('number', row.number).neq('id', d.id).limit(1);
+        if (taken?.length) return toast(`Invoice number ${row.number} is already used`, true);
+      }
+      s = await saveChanges(db, 'invoices', d.id, orig, row, true);
+    }
     if (!s) return;
+    setOrig(s);
     toast(issue ? 'Invoice issued' : 'Draft saved', false);
     db.log(issue ? 'issued' : 'saved', 'invoice', s.id, s.number);
     if (isNew) r.replace('/money/invoice/' + s.id); else setD(s);
@@ -175,7 +196,7 @@ function Inv() {
           </div>}
           <div className="row">
             {!locked && <><button className="btn" onClick={() => save(false)}><Save />Save draft</button><button className="btn pri" onClick={() => save(true)}><Send />Issue invoice</button></>}
-            {locked && showDesign && <button className="btn" onClick={async () => { const x = await db.update('invoices', d.id, { design: d.design || null }, true); if (x) toast('Design saved', false); }}><Save />Save design</button>}
+            {locked && showDesign && <button className="btn" onClick={async () => { const x = await db.update('invoices', d.id, { design: d.design || null }, true); if (x) { setOrig(x); toast('Design saved', false); } }}><Save />Save design</button>}
             <button className="btn" onClick={pdf}><Download />PDF</button>
             {!isNew && <button className="btn" onClick={duplicate}><Copy />Duplicate</button>}
             {ph && !isNew && <a className="btn" target="_blank" rel="noopener" href={wa(ph, bal > 0.5 && locked ? `Hi ${client?.contacts?.[0]?.name || ''}, invoice ${d.number} for ${inr(bal)} is due on ${fdateY(d.due_date)}.${settings.upi ? ' UPI: ' + settings.upi + '.' : ''} I've attached the PDF. Thank you! – ${agency.name}` : `Hi ${client?.contacts?.[0]?.name || ''}, sharing invoice ${d.number} for ${inr(c.total)}. Thank you! – ${agency.name}`)}><MessageCircle />WhatsApp</a>}

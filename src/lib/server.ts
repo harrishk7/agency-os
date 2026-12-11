@@ -32,15 +32,33 @@ export function token() {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-export async function sendEmail(to: string, subject: string, html: string) {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return { skipped: true };
-  const r = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: process.env.EMAIL_FROM || 'Agency OS <onboarding@resend.dev>', to, subject, html }),
-  });
-  return { ok: r.ok };
+/** which email route is set up: SMTP (Gmail, Zoho, Brevo, Resend SMTP…) or the Resend API */
+export function emailMode() {
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return 'smtp';
+  if (process.env.RESEND_API_KEY) return 'resend';
+  return '';
+}
+const fromAddr = () => process.env.EMAIL_FROM || (process.env.SMTP_USER ? `Agency OS <${process.env.SMTP_USER}>` : 'Agency OS <onboarding@resend.dev>');
+
+export async function sendEmail(to: string, subject: string, html: string): Promise<{ ok?: boolean; skipped?: boolean; error?: string }> {
+  const mode = emailMode();
+  if (!mode) return { skipped: true };
+  try {
+    if (mode === 'smtp') {
+      const nodemailer = (await import('nodemailer')).default;
+      const port = +(process.env.SMTP_PORT || 465);
+      const t = nodemailer.createTransport({ host: process.env.SMTP_HOST, port, secure: port === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } });
+      await t.sendMail({ from: fromAddr(), to, subject, html, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() });
+      return { ok: true };
+    }
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: fromAddr(), to, subject, html }),
+    });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); console.error('resend', r.status, j); return { ok: false, error: j.message || `Resend error ${r.status}` }; }
+    return { ok: true };
+  } catch (e: any) { console.error('email', e); return { ok: false, error: e.message }; }
 }
 
 export function emailShell(title: string, body: string, cta?: { label: string; url: string }) {

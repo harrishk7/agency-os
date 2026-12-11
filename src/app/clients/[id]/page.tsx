@@ -48,7 +48,7 @@ function CP() {
   const published = month.filter((x: any) => x.stage === 'published');
   const dv = delivery(c, content, ym);
   const target = dv.target;
-  const tick = async (did: string, n: number) => { const cur = +(c.delivered?.[ym]?.[did] || 0); const next = Math.max(0, cur + n); await save({ delivered: { ...(c.delivered || {}), [ym]: { ...(c.delivered?.[ym] || {}), [did]: next } } }); };
+  const tick = async (did: string, n: number) => { const { data: fresh } = await sb().from('clients').select('delivered').eq('id', id).single(); const dl = fresh?.delivered || {}; const cur = +(dl?.[ym]?.[did] || 0); const next = Math.max(0, cur + n); await save({ delivered: { ...dl, [ym]: { ...(dl?.[ym] || {}), [did]: next } } }); };
   const invs = money.invoices.filter((i: any) => i.client_id === id).sort((a: any, b: any) => (b.issue_date || '').localeCompare(a.issue_date || ''));
   const owes = money.clientOwes(id), paid = money.clientPaid(id);
   const cost = sum(money.expenses.filter((e: any) => e.client_id === id), (e: any) => e.amount) + sum(content.filter((x: any) => x.fee_paid), (x: any) => x.fee);

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LogIn, Smartphone, Mail } from 'lucide-react';
+import { LogIn, Smartphone, Mail, KeyRound } from 'lucide-react';
 import { sb } from '@/lib/supabase';
 import { useApp } from '@/lib/store';
 import { AuthFrame } from '@/components/authframe';
@@ -10,7 +10,8 @@ import { AuthFrame } from '@/components/authframe';
 export default function Login() {
   const r = useRouter();
   const { session, ready } = useApp();
-  const [mode, setMode] = useState<'pw' | 'otp' | 'forgot'>('pw');
+  const [mode, setMode] = useState<'pw' | 'otp' | 'eotp' | 'forgot'>('pw');
+  const [wait, setWait] = useState(0);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
@@ -22,6 +23,7 @@ export default function Login() {
   const otpOn = process.env.NEXT_PUBLIC_PHONE_OTP === '1';
 
   useEffect(() => { if (ready && session) r.replace('/'); }, [ready, session, r]);
+  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
   useEffect(() => { fetch('/api/setup').then((x) => x.json()).then((d) => { if (d.needed) r.replace('/setup'); }).catch(() => {}); }, [r]);
 
   const login = async (e: React.FormEvent) => {
@@ -36,6 +38,26 @@ export default function Login() {
     const { error } = await sb().auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + '/reset' });
     setBusy(false);
     if (error) setErr(error.message); else setMsg('Check your email for a link to set a new password.');
+  };
+  const sendCode = async () => {
+    setErr(''); setBusy(true);
+    const { error } = await sb().auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { shouldCreateUser: false } });
+    setBusy(false);
+    if (error) {
+      const m = error.message || '';
+      setErr(/not found|signups not allowed|Signups not allowed/i.test(m) ? 'No account uses that email. Ask your agency owner to invite you.' : /rate|seconds/i.test(m) ? 'Please wait a minute before asking for another code.' : m);
+      return;
+    }
+    setSent(true); setCode(''); setWait(60);
+  };
+  const emailOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sent) return sendCode();
+    setErr(''); setBusy(true);
+    const { error } = await sb().auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.replace(/\s/g, ''), type: 'email' });
+    setBusy(false);
+    if (error) setErr(/expired/i.test(error.message) ? 'That code has expired. Send a new one.' : 'That code did not work. Check it and try again.');
+    else r.replace('/');
   };
   const otp = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true);
@@ -59,7 +81,9 @@ export default function Login() {
           {err && <div className="note bad">{err}</div>}
           <button className="btn pri full" disabled={busy}><LogIn />{busy ? 'Logging in…' : 'Log in'}</button>
           <button type="button" className="btn ghost" onClick={() => { setMode('forgot'); setErr(''); }}>Forgot password?</button>
-          {otpOn && <><div className="or">or</div><button type="button" className="btn full" onClick={() => { setMode('otp'); setErr(''); }}><Smartphone />Log in with phone OTP</button></>}
+          <div className="or">or</div>
+          <button type="button" className="btn full" onClick={() => { setMode('eotp'); setSent(false); setErr(''); }}><KeyRound />Email me a login code</button>
+          {otpOn && <><button type="button" className="btn full" onClick={() => { setMode('otp'); setErr(''); }}><Smartphone />Log in with phone OTP</button></>}
           <p className="small muted">New here? Your agency owner sends you an invite link by email or WhatsApp.</p>
         </form>
       )}
@@ -70,6 +94,17 @@ export default function Login() {
           {err && <div className="note bad">{err}</div>}{msg && <div className="note good">{msg}</div>}
           <button className="btn pri full" disabled={busy}><Mail />Send reset link</button>
           <button type="button" className="btn ghost" onClick={() => setMode('pw')}>Back to log in</button>
+        </form>
+      )}
+      {mode === 'eotp' && (
+        <form onSubmit={emailOtp}>
+          <div><h1>Log in with a code</h1><p className="muted" style={{ marginTop: 4 }}>{sent ? <>We sent a code to <b>{email.trim()}</b>. It works for 1 hour.</> : 'No password needed. We\'ll email you a one-time code.'}</p></div>
+          {!sent ? <div className="fld"><label htmlFor="em3">Email</label><input id="em3" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+            : <div className="fld"><label htmlFor="cd2">Code from the email</label><input id="cd2" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,10}" maxLength={10} required autoFocus value={code} onChange={(e) => setCode(e.target.value)} style={{ letterSpacing: '.3em', fontSize: 20, textAlign: 'center' }} /></div>}
+          {err && <div className="note bad">{err}</div>}
+          <button className="btn pri full" disabled={busy}>{busy ? (sent ? 'Checking…' : 'Sending…') : sent ? 'Verify and log in' : 'Send code'}</button>
+          {sent && <button type="button" className="btn ghost" disabled={wait > 0 || busy} onClick={sendCode}>{wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'}</button>}
+          <button type="button" className="btn ghost" onClick={() => { setMode('pw'); setSent(false); setErr(''); }}>Use my password instead</button>
         </form>
       )}
       {mode === 'otp' && (
