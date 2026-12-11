@@ -11,6 +11,7 @@ Built with Next.js, Supabase (database, login, live updates) and Vercel (hosting
 ### 1. Create the database
 1. Open your Supabase project → **SQL Editor** → **New query**.
 2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql) and press **Run**. It is safe to run again later.
+   Already running Agency OS? Run [`supabase/migrations/004_private_notes_and_pay.sql`](supabase/migrations/004_private_notes_and_pay.sql) once instead. It moves your private agency notes and team pay rates into tables only the right people can read. Deploy the new code at the same time: the old code still reads those columns.
 3. **Authentication → Sign In / Providers → Email**: keep Email on. Turn **off** “Allow new users to sign up” (people join only by invite).
 4. **Authentication → URL Configuration**: set **Site URL** to your Vercel address (for example `https://agency-os.vercel.app`) and add `https://agency-os.vercel.app/reset` under Redirect URLs.
 

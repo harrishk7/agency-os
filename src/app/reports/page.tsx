@@ -21,7 +21,7 @@ function R() {
   const [ym, setYm] = useState(thisMonth());
   if (!caps.reports) return <Empty title="Reports are for managers" />;
 
-  const col = m.collectedIn(ym), sp = m.spentIn(ym), pr = col - sp;
+  const col = m.collectedIn(ym), sp = m.spentIn(ym), earned = m.earnedIn(ym), gstCol = m.gstIn(ym), pr = earned - sp;
   const month = content.filter((c: any) => (localDate(c.publish_at) || '').startsWith(ym));
   const pub = month.filter((c: any) => c.stage === 'published');
   const doneM = content.filter((c: any) => ['approved', 'published'].includes(c.stage) && (c.done_at || '').startsWith(ym));
@@ -31,10 +31,11 @@ function R() {
   const lost = leads.filter((l: any) => l.stage === 'lost' && (l.updated_at || '').startsWith(ym));
 
   const byClient = clients.map((c: any) => {
-    const rev = sum(m.payments.filter((p: any) => p.inv.client_id === c.id && (p.date || '').startsWith(ym)), (p: any) => p.amount);
+    const pays = m.payments.filter((p: any) => p.inv.client_id === c.id && (p.date || '').startsWith(ym));
+    const rev = sum(pays, (p: any) => p.amount), net = sum(pays, (p: any) => p.net);
     const cost = sum(m.expenses.filter((e: any) => e.client_id === c.id && (e.date || '').startsWith(ym)), (e: any) => e.amount) + sum(content.filter((x: any) => x.client_id === c.id && x.fee_paid && (x.done_at || '').startsWith(ym)), (x: any) => x.fee);
     const its = month.filter((x: any) => x.client_id === c.id);
-    return { c, rev, cost, profit: rev - cost, planned: its.length, published: its.filter((x: any) => x.stage === 'published').length, revs: its.length ? sum(its, (x: any) => x.revisions) / its.length : 0 };
+    return { c, rev, cost, profit: net - cost, planned: its.length, published: its.filter((x: any) => x.stage === 'published').length, revs: its.length ? sum(its, (x: any) => x.revisions) / its.length : 0 };
   }).filter((x) => x.rev || x.cost || x.planned);
   const mxRev = Math.max(1, ...byClient.map((x) => x.rev));
   const src = SOURCES.map((s) => { const ls = leads.filter((l: any) => l.source === s); return { s, n: ls.length, w: ls.filter((l: any) => l.stage === 'won').length, v: sum(ls.filter((l: any) => l.stage === 'won'), (l: any) => l.value) }; }).filter((x) => x.n);
@@ -45,7 +46,7 @@ function R() {
   }).filter((e) => e.done || e.open);
 
   const founderPDF = () => makePDF({ title: 'Founder report', no: mLabel(ym, true), settings, agencyName: agency.name, sections: [
-    ...(caps.money ? [['Money', `Collected ${rs(col)}\nSpent ${rs(sp)}\nProfit ${rs(pr)}${col ? ` (${Math.round((pr / col) * 100)}% margin)` : ''}\nOwed to the agency today ${rs(m.owed)}`] as [string, string],
+    ...(caps.money ? [['Money', `Collected ${rs(col)}${gstCol ? ` (incl. GST ${rs(gstCol)})` : ''}\nSpent ${rs(sp)}\nProfit ${rs(pr)}${earned ? ` (${Math.round((pr / earned) * 100)}% margin, excl. GST)` : ''}\nOwed to the agency today ${rs(m.owed)}`] as [string, string],
       ['Expenses by category', ECATS.map((c) => [c, sum(m.expenses.filter((e: any) => e.category === c && (e.date || '').startsWith(ym)), (e: any) => e.amount)] as [string, number]).filter((x) => x[1]).map(([c, v]) => `${c}: ${rs(v)}`).join('\n')] as [string, string]] : []),
     ['Clients', `${clients.filter((c: any) => c.status === 'active').length} active · ${clients.filter((c: any) => (c.start_date || '').startsWith(ym)).length} new this month\n` + byClient.map((x) => `${x.c.name}: ${x.published}/${x.planned} delivered${caps.money ? ', received ' + rs(x.rev) : ''}`).join('\n')],
     ['Sales', `${added.length} leads added · ${won.length} won · ${lost.length} lost${won.length + lost.length ? ` · ${Math.round((won.length / (won.length + lost.length)) * 100)}% win rate` : ''}\n` + L_STAGES.slice(0, 5).map((s) => `${s.l}: ${leads.filter((l: any) => l.stage === s.k).length}`).join(' · ')],
@@ -58,7 +59,7 @@ function R() {
       <div className="figs">
         {caps.money && <><div className="fig hero"><div className="l">Collected</div><div className="v">{inr(col)}</div><div className="s">Invoiced {inr(sum(m.invoices.filter((i: any) => (i.issue_date || '').startsWith(ym) && !['Draft', 'Cancelled'].includes(i.state)), (i: any) => i.total))}</div></div>
           <div className="fig"><div className="l">Spent</div><div className="v">{inr(sp)}</div><div className="s">{m.expenses.filter((e: any) => (e.date || '').startsWith(ym)).length} expenses</div></div>
-          <div className="fig"><div className="l">Profit</div><div className="v" style={pr < 0 ? { color: 'var(--bad)' } : undefined}>{inr(pr)}</div><div className="s">{col ? Math.round((pr / col) * 100) + '% margin' : '—'}</div></div></>}
+          <div className="fig"><div className="l">Profit</div><div className="v" style={pr < 0 ? { color: 'var(--bad)' } : undefined}>{inr(pr)}</div><div className="s">{earned ? Math.round((pr / earned) * 100) + '% margin · excl. GST' : '—'}</div></div></>}
         <div className="fig"><div className="l">Published</div><div className="v">{pub.length}<span className="muted" style={{ fontSize: 15 }}> / {month.length}</span></div><div className="s">planned this month</div></div>
         <div className="fig"><div className="l">On time</div><div className="v">{doneM.length ? Math.round((onTime.length / doneM.length) * 100) + '%' : '—'}</div><div className="s">{doneM.length} finished</div></div>
       </div>

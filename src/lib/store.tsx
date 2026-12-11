@@ -179,7 +179,13 @@ export function useDb() {
     if (!agency) return;
     const ids = Array.from(new Set(userIds.filter(Boolean))).filter((u) => u !== profile?.id) as string[];
     if (!ids.length) return;
-    await sb().from('notifications').upsert(ids.map((user_id) => ({ agency_id: agency.id, user_id, type: n.type || 'info', title: n.title, body: n.body, link: n.link, dedupe: n.dedupe || null })), { onConflict: 'user_id,dedupe', ignoreDuplicates: true });
+    // One plain insert per person. An upsert with a conflict target needs read access to the
+    // other person's notifications, which the database rightly refuses, so every notice failed.
+    // A repeat of the same dedupe key is caught by the unique (user_id, dedupe) rule and skipped.
+    await Promise.all(ids.map(async (user_id) => {
+      const { error } = await sb().from('notifications').insert({ agency_id: agency.id, user_id, type: n.type || 'info', title: n.title, body: n.body, link: n.link, dedupe: n.dedupe || null });
+      if (error && error.code !== '23505') console.error('notify', error.message);
+    }));
   }, [agency, profile]);
   return { insert, update, remove, notify, log };
 }

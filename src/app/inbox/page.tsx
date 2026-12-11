@@ -42,7 +42,7 @@ function Box() {
           <button className="btn sm" onClick={async () => { const d = new Date(Date.now() + 36e5).toISOString(); await db.update('reminders', x.id, { remind_at: d, sent_at: null }, true); }}><Clock />1 hour</button>
           <button className="btn sm pri" onClick={() => db.update('reminders', x.id, { done: true }, true)}><Check />Done</button></div>)}
       </div></div></div>}
-      <div className="cols" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)' }}>
+      <div className="cols half">
         <div className="card">
           <div className="pad" style={{ paddingBottom: 0 }}><div className="row"><Tabs value={tab} onChange={(v) => { setTab(v); setSel(null); }} tabs={[['primary', `Inbox (${lists.primary.length})`], ['later', `Later (${lists.later.length})`], ['done', 'Done']]} />
             <button className="btn sm ghost grow" onClick={allRead}><CheckCheck />Mark all read</button></div></div>

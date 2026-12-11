@@ -140,7 +140,7 @@ function Inv() {
         <Chip tone={state === 'Paid' ? 'good' : state === 'Overdue' ? 'bad' : state === 'Part paid' ? 'warn' : state === 'Sent' ? 'info' : 'mute'}>{state}</Chip>
         {locked && <span className="small muted"><Lock style={{ width: 13, height: 13, verticalAlign: -2 }} /> Issued invoices are locked. Cancel and reissue to change.</span>}
       </div>
-      <div className="cols" style={{ gridTemplateColumns: 'minmax(0,1.05fr) minmax(0,1fr)' }}>
+      <div className="cols even">
         <div className="col">
           <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, display: 'grid', gap: 14 }}>
             <div className="card pad"><Form value={d} onChange={setD} fields={[
@@ -233,6 +233,7 @@ function Inv() {
           {dz.terms && <div className="small" style={{ whiteSpace: 'pre-line', color: '#4A4743' }}><b>Terms</b><div>{dz.terms}</div></div>}
           {dz.show.signature && dz.signature_url && <div style={{ textAlign: 'right' }}><img src={dz.signature_url} alt="Signature" style={{ height: 44 }} /><div className="tiny muted">Authorised signatory</div></div>}
           {dz.footer && <div className="small" style={{ textAlign: 'center', color: 'var(--ic)' }}>{dz.footer}</div>}
+          {settings.gstin && !settings.gst && !locked && <div className="note warn small">Your GSTIN prints on this invoice but GST is off, so no tax is added. Turn on “GST registered” in <Link href="/settings">Settings</Link> if you charge GST.</div>}
           {!settings.legal_name && !settings.address && <div className="note acc small">Add your letterhead (legal name, address, GSTIN, bank, UPI) in <Link href="/settings">Settings</Link>.</div>}
         </div>
       </div>
