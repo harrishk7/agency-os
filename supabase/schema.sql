@@ -667,15 +667,16 @@ select 'update 2 applied' as status,
 create or replace function public.guard_links() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
+  n jsonb := to_jsonb(new);
   j jsonb := to_jsonb(new);
   o jsonb := case when tg_op = 'UPDATE' then to_jsonb(old) else '{}'::jsonb end;
-  a uuid := new.agency_id;
+  a uuid := (to_jsonb(new)->>'agency_id')::uuid;
   k text;
   u uuid;
 begin
   if a is null then return new; end if;
   -- on edits, only look at fields that changed (old rows may name someone who has since left)
-  if tg_op = 'UPDATE' and new.agency_id = old.agency_id then
+  if tg_op = 'UPDATE' and n->>'agency_id' = o->>'agency_id' then
     select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) into j from jsonb_each(j) where o->key is distinct from value;
   end if;
   -- records this row points at
@@ -688,16 +689,16 @@ begin
   if j ? 'project_id' and j->>'project_id' is not null and not exists (select 1 from projects where id = (j->>'project_id')::uuid and agency_id = a) then
     raise exception 'That project belongs to another workspace' using errcode = '42501';
   end if;
-  if tg_table_name = 'docs' and j ? 'parent_id' and new.parent_id is not null and not exists (select 1 from docs where id = new.parent_id and agency_id = a) then
+  if tg_table_name = 'docs' and j ? 'parent_id' and n->>'parent_id' is not null and not exists (select 1 from docs where id = (n->>'parent_id')::uuid and agency_id = a) then
     raise exception 'That folder belongs to another workspace' using errcode = '42501';
   end if;
-  if tg_table_name = 'approval_links' and j ? 'content_ids' and exists (select 1 from unnest(new.content_ids) x where not exists (select 1 from content where id = x and agency_id = a)) then
+  if tg_table_name = 'approval_links' and j ? 'content_ids' and exists (select 1 from jsonb_array_elements_text(coalesce(n->'content_ids', '[]'::jsonb)) x where not exists (select 1 from content where id = x::uuid and agency_id = a)) then
     raise exception 'That content belongs to another workspace' using errcode = '42501';
   end if;
   if tg_table_name = 'comments' and (j ? 'entity_id' or j ? 'entity') and (
-       (new.entity = 'content' and not exists (select 1 from content where id = new.entity_id and agency_id = a))
-    or (new.entity = 'task' and not exists (select 1 from tasks where id = new.entity_id and agency_id = a))
-    or (new.entity = 'doc' and not exists (select 1 from docs where id = new.entity_id and agency_id = a))) then
+       (n->>'entity' = 'content' and not exists (select 1 from content where id = (n->>'entity_id')::uuid and agency_id = a))
+    or (n->>'entity' = 'task' and not exists (select 1 from tasks where id = (n->>'entity_id')::uuid and agency_id = a))
+    or (n->>'entity' = 'doc' and not exists (select 1 from docs where id = (n->>'entity_id')::uuid and agency_id = a))) then
     raise exception 'That item belongs to another workspace' using errcode = '42501';
   end if;
   -- people this row is aimed at
@@ -706,7 +707,7 @@ begin
       raise exception 'That person is not part of this workspace' using errcode = '42501';
     end if;
   end loop;
-  if tg_table_name = 'notifications' and j ? 'user_id' and not exists (select 1 from memberships where agency_id = a and user_id = new.user_id) then
+  if tg_table_name = 'notifications' and j ? 'user_id' and not exists (select 1 from memberships where agency_id = a and user_id = (n->>'user_id')::uuid) then
     raise exception 'That person is not part of this workspace' using errcode = '42501';
   end if;
   if j ? 'attendees' then
