@@ -8,6 +8,7 @@ import { useEditors } from '@/components/editors';
 import { useMemberMap } from '@/components/bits';
 import { useApp, useRows } from '@/lib/store';
 import { useMoney } from '@/lib/money';
+import { delivery } from '@/lib/delivery';
 import { inr, sum, thisMonth, fdate, localDate, today, addDays } from '@/lib/utils';
 
 export default function Clients() { return <Shell title="Clients"><RoleGate cap="clients"><C /></RoleGate></Shell>; }
@@ -26,10 +27,7 @@ function C() {
   const ym = thisMonth(), t = today();
   const health = useMemo(() => {
     const h: Record<string, { done: number; target: number }> = {};
-    clients.forEach((c: any) => {
-      const items = content.filter((x: any) => x.client_id === c.id && (localDate(x.publish_at) || '').startsWith(ym));
-      h[c.id] = { done: items.filter((x: any) => x.stage === 'published').length, target: sum(Object.values(c.monthly_target || {}), (v: any) => v) || items.length };
-    });
+    clients.forEach((c: any) => { const dv = delivery(c, content, ym); h[c.id] = { done: dv.done, target: dv.target }; });
     return h;
   }, [clients, content, ym]);
   const list = clients.filter((c: any) => (!status || c.status === status) && (!q || c.name.toLowerCase().includes(q.toLowerCase())));

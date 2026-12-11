@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft, Check, MessageCircle, AlarmClock, Send, BadgeCheck, Undo2, Pencil, Upload, ExternalLink, Columns2, Lock, Unlock, Share2, Rocket, Copy,
 } from 'lucide-react';
+import { MoodBoard } from '@/components/moodboard';
 import { Shell } from '@/components/shell';
 import { Modal, Chip, Empty, Avatar } from '@/components/ui';
 import { useEditors, useClientList } from '@/components/editors';
@@ -144,6 +145,7 @@ function Page() {
           {cur && <p className="small muted">v{cur.n} by {cur.by} · {ago(cur.at)}{cur.note ? ` · “${cur.note}”` : ''} · <a href={cur.url} target="_blank" rel="noopener">Open original</a></p>}
           {markers.length > 0 && <div className="timeline" aria-label="Comments on the timeline">{markers.map((m: any, i: number) => <button key={m.id} className={cx('mk', m.resolved && 'res')} style={{ left: `${Math.min(98, (m.timecode / dur) * 100)}%` }} title={`${tc(m.timecode)} ${m.body}`} onClick={() => seek(m.timecode)}>{i + 1}</button>)}</div>}
 
+          {c.client_id && <details className="card pad"><summary className="bold" style={{ cursor: 'pointer' }}>References & mood board</summary><div style={{ marginTop: 12 }}><MoodBoard clientId={c.client_id} contentId={c.id} compact /></div></details>}
           <div className="card"><div className="hd"><h2>Comments <span className="muted small">{open} open</span></h2><label className="chk small" style={{ minHeight: 0 }}><input type="checkbox" checked={showRes} onChange={(e) => setShowRes(e.target.checked)} />Show resolved</label></div>
             <div className="bd">
               {shown.map((cm: any) => (

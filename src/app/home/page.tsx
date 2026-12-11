@@ -9,6 +9,7 @@ import { useEditors } from '@/components/editors';
 import { useMemberMap, Person, StageChip, dueOf, isLate } from '@/components/bits';
 import { useApp, useRows } from '@/lib/store';
 import { useMoney } from '@/lib/money';
+import { delivery } from '@/lib/delivery';
 import { inr, thisMonth, shiftMonth, mLabel, today, addDays, fdate, sum, L_STAGES, ago, pd, iso, localDate } from '@/lib/utils';
 
 export default function Home() { return <Shell title="Home"><Dash /></Shell>; }
@@ -44,12 +45,8 @@ function Dash() {
     ...events.filter((e: any) => localDate(e.start_at) === d).map((e: any) => ({ k: 'e' + e.id, l: e.title, tone: 'e', go: () => ed.open('event', { id: e.id }) })),
   ];
 
-  const health = retainers.map((c: any) => {
-    const items = content.filter((x: any) => x.client_id === c.id && (localDate(x.publish_at) || '').startsWith(ym));
-    const target = sum(Object.values(c.monthly_target || {}), (v: any) => v) || items.length;
-    const done = items.filter((x: any) => x.stage === 'published').length;
-    return { c, done, target, planned: items.length };
-  }).sort((a, b) => a.done / (a.target || 1) - b.done / (b.target || 1));
+  const health = retainers.map((c: any) => { const dv = delivery(c, content, ym); return { c, done: dv.done, target: dv.target, planned: dv.lines.length }; })
+    .filter((h) => h.target > 0).sort((a, b) => a.done / (a.target || 1) - b.done / (b.target || 1));
 
   const months = Array.from({ length: 6 }, (_, i) => shiftMonth(ym, i - 5));
   const cash = months.map((x) => [m.collectedIn(x), m.spentIn(x)]);

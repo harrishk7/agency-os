@@ -9,6 +9,8 @@ import {
   today, addDays, wa, fdateY, uid, ROLE_LABEL,
 } from '@/lib/utils';
 import { Drawer, Form, F, missing, confirmBox, Field } from './ui';
+import { deliverablesOf, FREQS, Deliverable } from '@/lib/delivery';
+import { TEMPLATES } from '@/lib/invoice';
 
 type Kind = 'content' | 'task' | 'reminder' | 'event' | 'lead' | 'client' | 'expense';
 type Open = { kind: Kind; id?: string; preset?: any } | null;
@@ -97,6 +99,7 @@ export function ContentEditor({ id, preset, close }: { id?: string; preset?: any
     { k: 'client_id', l: 'Client', t: 'select', o: clients.map((x: any) => [x.id, x.name]), blank: 'Choose…', req: true, dis: !caps.staff },
     { k: 'format', l: 'Format', t: 'select', o: FORMATS.map((f) => [f.k, f.l]), dis: !caps.staff },
     { k: 'platform', l: 'Platform', t: 'select', o: PLATFORMS.map((f) => [f.k, f.l]), dis: !caps.staff },
+    ...(caps.staff && c.client_id ? [{ k: 'deliverable_id', l: 'Counts towards', t: 'select', o: deliverablesOf(clients.find((x: any) => x.id === c.client_id) || {}).map((d) => [d.id, `${d.name} (${d.qty} ${FREQS.find((f) => f[0] === d.freq)?.[1] || ''})`]), blank: 'Automatic (matches format)' } as F] : []),
     { k: 'stage', l: 'Stage', t: 'select', o: STAGES.filter((s) => caps.staff || !['approved', 'published'].includes(s.k) || s.k === c.stage).map((s) => [s.k, s.l]) },
     { k: 'assignee_id', l: 'Assigned to', t: 'select', o: people, blank: 'Unassigned', dis: !caps.staff },
     { k: 'reviewer_id', l: 'Reviewer', t: 'select', o: people, blank: 'None', dis: !caps.staff },
@@ -335,8 +338,12 @@ export async function leadWon(lead: any, db: any, members: any[], settings: any)
 export function ClientEditor({ id, preset, close }: { id?: string; preset?: any; close: () => void }) {
   const { profile, members, settings } = useApp();
   const db = useDb();
-  const [c, setC] = useRecord('clients', id, () => ({ name: '', status: 'active', contract: 'retainer', owner_id: profile?.id, start_date: today(), state: settings.state, color: CLIENT_COLORS[0], approval_mode: 'single', contacts: [], monthly_target: {}, ...preset }));
+  const [c, setC] = useRecord('clients', id, () => ({ name: '', status: 'active', contract: 'retainer', owner_id: profile?.id, start_date: today(), state: settings.state, color: CLIENT_COLORS[0], approval_mode: 'single', contacts: [], monthly_target: {}, deliverables: [], ...preset }));
+  const { rows: services } = useRows('services', { order: 'name', asc: true });
   if (!c) return null;
+  const dels: Deliverable[] = Array.isArray(c.deliverables) && c.deliverables.length ? c.deliverables : deliverablesOf(c);
+  const setDels = (list: Deliverable[]) => setC({ ...c, deliverables: list });
+  const addDel = (d: Partial<Deliverable>) => setDels([...dels, { id: 'd_' + uid(), name: '', qty: 1, freq: 'month', platform: 'instagram', format: '', ...d } as Deliverable]);
   const isNew = !id;
   const owners = members.filter((m) => ['owner', 'admin', 'manager'].includes(m.role)).map((m) => [m.user_id, m.name] as [string, string]);
   const fs: F[] = [
@@ -346,6 +353,7 @@ export function ClientEditor({ id, preset, close }: { id?: string; preset?: any;
     { k: 'retainer', l: 'Monthly retainer (₹)', t: 'number' }, { k: 'owner_id', l: 'Account owner', t: 'select', o: owners },
     { k: 'start_date', l: 'Start date', t: 'date' }, { k: 'renewal_date', l: 'Renewal date', t: 'date' },
     { k: 'gstin', l: 'GSTIN' }, { k: 'state', l: 'State', t: 'select', o: STATES },
+    { k: 'invoice_template', l: 'Invoice template', t: 'select', o: TEMPLATES.map(([k, l]) => [k, l]), blank: 'Agency default' },
     { k: 'industry', l: 'Industry' }, { k: 'ig_handle', l: 'Instagram handle', ph: '@brandx' },
     { k: 'color', l: 'Calendar colour', t: 'color' },
     { k: 'approval_mode', l: 'Content approval', t: 'select', o: [['none', 'No approval needed'], ['single', 'Client approves'], ['double', 'Internal + client']] },
@@ -355,7 +363,10 @@ export function ClientEditor({ id, preset, close }: { id?: string; preset?: any;
   const contacts = c.contacts || [];
   const save = async () => {
     if (!c.name?.trim()) return toastNow('Brand name is required');
-    const row = { ...c }; delete row.id; delete row.created_at; delete row.updated_at;
+    const list = dels.filter((d) => d.name?.trim()).map((d) => ({ ...d, name: d.name.trim(), qty: +d.qty || 0 }));
+    const monthly_target: Record<string, number> = {};
+    list.filter((d) => d.format && d.freq === 'month').forEach((d) => { monthly_target[d.format!] = (monthly_target[d.format!] || 0) + d.qty; });
+    const row = { ...c, deliverables: list, monthly_target }; delete row.id; delete row.created_at; delete row.updated_at;
     const saved = isNew ? await db.insert('clients', row) : await db.update('clients', id!, row);
     if (saved) { close(); if (isNew) location.href = '/clients/' + saved.id; }
   };
@@ -371,8 +382,28 @@ export function ClientEditor({ id, preset, close }: { id?: string; preset?: any;
         ))}
         {!contacts.length && <span className="small muted">The first contact gets approval links and payment reminders.</span>}
       </div>
-      <div className="sec"><h3>Monthly deliverables promised</h3>
-        <div className="grid3">{FORMATS.slice(0, 6).map((f) => <Field key={f.k} f={{ k: f.k, l: f.l + 's / month', t: 'number' }} v={c.monthly_target?.[f.k]} set={(v) => setC({ ...c, monthly_target: { ...(c.monthly_target || {}), [f.k]: v } })} />)}</div>
+      <div className="sec">
+        <h3>Deliverables promised<span className="row" style={{ marginLeft: 'auto' }}>
+          {services.length > 0 && <select aria-label="Add from your services" value="" style={{ width: 'auto', minHeight: 32, fontSize: 13 }} onChange={(e) => { const sv = services.find((x: any) => x.id === e.target.value); if (sv) addDel({ name: sv.name, service_id: sv.id, freq: /month/.test(sv.unit || '') ? 'month' : 'once' }); }}>
+            <option value="">+ From services…</option>{services.map((sv: any) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}</select>}
+          <button className="btn sm" onClick={() => addDel({})}><Plus />Add deliverable</button></span></h3>
+        <p className="small muted">List exactly what this client gets, e.g. 8 Reels per month, 2 shoot days per month, 1 landing page one-time. Content types are counted automatically when published; anything else you tick off on the client page.</p>
+        {dels.length > 0 && <div className="dl dlh"><span>What</span><span>Qty</span><span>How often</span><span>Platform</span><span>Counted from</span><span /></div>}
+        {dels.map((d, i) => {
+          const set = (k: string, v: any) => setDels(dels.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+          return (
+            <div key={d.id} className="dl">
+              <input aria-label="Deliverable" list="dl-names" placeholder="Reels" value={d.name} onChange={(e) => { const v = e.target.value; const f = FORMATS.find((x) => x.l.toLowerCase() + 's' === v.toLowerCase() || x.l.toLowerCase() === v.toLowerCase()); setDels(dels.map((x, j) => (j === i ? { ...x, name: v, format: x.format || (f ? f.k : '') } : x))); }} />
+              <input aria-label="Quantity" type="number" min={0} value={d.qty} onChange={(e) => set('qty', +e.target.value)} />
+              <select aria-label="How often" value={d.freq} onChange={(e) => set('freq', e.target.value)}>{FREQS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <select aria-label="Platform" value={d.platform || ''} onChange={(e) => set('platform', e.target.value)}><option value="">—</option>{PLATFORMS.map((p) => <option key={p.k} value={p.k}>{p.l}</option>)}</select>
+              <select aria-label="Counted from" value={d.format || ''} onChange={(e) => set('format', e.target.value)}><option value="">Ticked manually</option>{FORMATS.map((f) => <option key={f.k} value={f.k}>Published {f.l.toLowerCase()}s</option>)}</select>
+              <button className="btn icon ghost" aria-label="Remove deliverable" onClick={() => setDels(dels.filter((_, j) => j !== i))}><X /></button>
+            </div>
+          );
+        })}
+        {!dels.length && <div className="row">{[['Reels', 'reel', 8], ['Posts', 'post', 12], ['Stories', 'story', 15], ['Shoot days', '', 2]].map(([n, f, q]: any) => <button key={n} className="btn sm" onClick={() => addDel({ name: n, format: f, qty: q })}><Plus />{q} {n}</button>)}</div>}
+        <datalist id="dl-names">{[...FORMATS.map((f) => f.l + 's'), 'Shoot days', 'Landing page', 'Website pages', 'Ad campaigns', 'Blog articles', 'Monthly report', 'Strategy call'].map((x) => <option key={x} value={x} />)}</datalist>
       </div>
     </Drawer>
   );

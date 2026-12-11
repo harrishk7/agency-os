@@ -1,7 +1,9 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Check, UserPlus, Copy, MessageCircle, Trash2, Plus, Ban, RotateCcw, LogOut, KeyRound, Download } from 'lucide-react';
+import { Check, UserPlus, Copy, MessageCircle, Trash2, Plus, Ban, RotateCcw, LogOut, KeyRound, Download, ImagePlus, X } from 'lucide-react';
+import { uploadImage } from '@/components/moodboard';
+import { designOf, TEMPLATES, INV_COLORS, SHOW } from '@/lib/invoice';
 import { Shell } from '@/components/shell';
 import { Tabs, Form, Modal, Chip, Avatar, Empty, confirmBox, F } from '@/components/ui';
 import { useClientList } from '@/components/editors';
@@ -54,7 +56,49 @@ function Agency() {
     const { error } = await sb().from('agencies').update({ name, settings: { ...(agency.settings || {}), ...rest, automations: agency.settings?.automations || rest.automations } }).eq('id', agency.id);
     if (error) toast(error.message, true); else { toast('Settings saved', false); reloadMe(); }
   };
-  return <div className="card pad col" style={{ maxWidth: 860 }}><Form fields={fs} value={s} onChange={setS} /><div className="row"><button className="btn pri" onClick={save}><Check />Save settings</button></div></div>;
+  return <div className="col" style={{ maxWidth: 860 }}>
+    <div className="card pad col"><Form fields={fs} value={s} onChange={setS} />
+      <div className="row"><UploadBtn label="Upload logo" folder="brand" onDone={(url) => setS({ ...s, logo: url })} />{s.logo && <img src={s.logo} alt="Logo" style={{ height: 36, borderRadius: 6 }} />}</div>
+      <div className="row"><button className="btn pri" onClick={save}><Check />Save settings</button></div></div>
+    <InvoiceDesign />
+  </div>;
+}
+
+function UploadBtn({ label, folder, onDone }: { label: string; folder: string; onDone: (url: string) => void }) {
+  const { agency, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  return <label className="btn sm" style={{ cursor: 'pointer' }}><ImagePlus />{busy ? 'Uploading…' : label}
+    <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setBusy(true); try { const { url } = await uploadImage(agency.id, f, folder); onDone(url); toast('Uploaded. Remember to save.', false); } catch (er: any) { toast(er.message, true); } setBusy(false); }} /></label>;
+}
+
+function InvoiceDesign() {
+  const { agency, settings, toast, reloadMe } = useApp();
+  const [v, setV] = useState<any>(() => designOf(settings));
+  const [field, setField] = useState('');
+  const set = (patch: any) => setV({ ...v, ...patch });
+  const save = async () => {
+    const { error } = await sb().from('agencies').update({ settings: { ...(agency.settings || {}), invoice: v } }).eq('id', agency.id);
+    if (error) toast(error.message, true); else { toast('Invoice design saved', false); reloadMe(); }
+  };
+  return <div className="card pad col">
+    <h3>Invoice design</h3>
+    <p className="small muted">The default look for every invoice. You can still change any single invoice from its Design panel, and give a client its own template on the client form.</p>
+    <div className="tpls">{TEMPLATES.map(([k, l, h]) => <button key={k} type="button" className={'tpl' + (v.template === k ? ' on' : '')} onClick={() => set({ template: k })}><span className={'tplmini t-' + k} style={{ ['--ic' as any]: v.color }}><i /><b /><b /><b /></span><b>{l}</b><span className="tiny muted">{h}</span></button>)}</div>
+    <div className="row"><span className="small bold" style={{ minWidth: 60 }}>Colour</span>{INV_COLORS.map((col) => <button key={col} type="button" aria-label={'Colour ' + col} className={'sw' + (v.color.toLowerCase() === col.toLowerCase() ? ' on' : '')} style={{ background: col }} onClick={() => set({ color: col })} />)}<input type="color" aria-label="Custom colour" value={v.color} onChange={(e) => set({ color: e.target.value })} style={{ width: 40, height: 32, padding: 2 }} /></div>
+    <div className="row"><span className="small bold" style={{ minWidth: 60 }}>Font</span><div className="seg">{[['sans', 'Sans'], ['serif', 'Serif']].map(([k, l]) => <button key={k} type="button" className={v.font === k ? 'on' : ''} onClick={() => set({ font: k })}>{l}</button>)}</div></div>
+    <div className="fld"><span className="small bold">Show on invoice</span><div className="checks">{SHOW.map(([k, l]) => <label key={k} className="chk small"><input type="checkbox" checked={!!v.show[k]} onChange={(e) => set({ show: { ...v.show, [k]: e.target.checked } })} />{l}</label>)}</div></div>
+    <div className="grid2">
+      <div className="fld"><label htmlFor="ivt">Heading</label><input id="ivt" placeholder={settings.gst ? 'Tax invoice' : 'Invoice'} value={v.title} onChange={(e) => set({ title: e.target.value })} /></div>
+      <div className="fld"><label htmlFor="ivf">Footer line</label><input id="ivf" value={v.footer} onChange={(e) => set({ footer: e.target.value })} /></div>
+    </div>
+    <div className="fld"><label htmlFor="ivtm">Terms</label><textarea id="ivtm" rows={2} placeholder="e.g. 2% monthly interest after the due date. Usage rights transfer on full payment." value={v.terms} onChange={(e) => set({ terms: e.target.value })} /></div>
+    <div className="fld"><span className="small bold">Signature</span><div className="row"><UploadBtn label={v.signature_url ? 'Replace signature' : 'Upload signature'} folder="brand" onDone={(url) => set({ signature_url: url, show: { ...v.show, signature: true } })} />{v.signature_url && <><img src={v.signature_url} alt="Signature" style={{ height: 40, background: '#fff', borderRadius: 6, padding: 2 }} /><button className="btn sm ghost" onClick={() => set({ signature_url: '', show: { ...v.show, signature: false } })}>Remove</button></>}</div><span className="tiny muted">A PNG with a transparent background looks best.</span></div>
+    <div className="fld"><span className="small bold">Extra fields</span><span className="tiny muted">Boxes you fill per invoice, like PO number or campaign name. They print under the invoice number.</span>
+      <div className="row">{(v.fields || []).map((f: string) => <span key={f} className="chip">{f}<button className="btn icon ghost sm" style={{ width: 22, minHeight: 22 }} aria-label={'Remove ' + f} onClick={() => set({ fields: v.fields.filter((x: string) => x !== f) })}><X /></button></span>)}
+        <input aria-label="New field name" placeholder="PO number" value={field} onChange={(e) => setField(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && field.trim()) { set({ fields: [...new Set([...(v.fields || []), field.trim()])] }); setField(''); } }} style={{ width: 180 }} />
+        <button className="btn sm" disabled={!field.trim()} onClick={() => { set({ fields: [...new Set([...(v.fields || []), field.trim()])] }); setField(''); }}><Plus />Add</button></div></div>
+    <div className="row"><button className="btn pri" onClick={save}><Check />Save invoice design</button></div>
+  </div>;
 }
 
 function Users({ openInvite }: { openInvite: boolean }) {

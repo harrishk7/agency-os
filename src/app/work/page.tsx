@@ -7,6 +7,7 @@ import { Seg, Modal, Empty, Chip } from '@/components/ui';
 import { useEditors, useClientList, useMemberOpts } from '@/components/editors';
 import { useMemberMap, Person, StageChip, DueChip, FormatIcon } from '@/components/bits';
 import { useApp, useDb, useRows } from '@/lib/store';
+import { deliverablesOf } from '@/lib/delivery';
 import { STAGES, FORMATS, fmtLabel, platLabel, thisMonth, mLabel, shiftMonth, fdate, localDate, cx, sum, iso } from '@/lib/utils';
 
 export default function Work() { return <Shell title="Work"><Board /></Shell>; }
@@ -22,6 +23,7 @@ function Board() {
   const cmap = useMemo(() => Object.fromEntries(clients.map((c: any) => [c.id, c])), [clients]);
   const { rows: content } = useRows('content');
   const [view, setView] = useState('board');
+  const packCounts = (cid: string) => { const out: Record<string, number> = {}; deliverablesOf(cmap[cid] || {}).filter((d) => d.format && d.freq !== 'once').forEach((d) => { out[d.format!] = (out[d.format!] || 0) + (d.freq === 'week' ? Math.round(d.qty * 4.3) : +d.qty); }); return out; };
   const [f, setF] = useState({ client: '', editor: caps.staff ? '' : profile?.id || '', format: '' });
   const [over, setOver] = useState<string | null>(null);
   const [pack, setPack] = useState(false);
@@ -66,7 +68,7 @@ function Board() {
         <select aria-label="Client" value={f.client} onChange={(e) => setF({ ...f, client: e.target.value })}><option value="">All clients</option>{clients.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         {caps.staff && <select aria-label="Assigned to" value={f.editor} onChange={(e) => setF({ ...f, editor: e.target.value })}><option value="">Everyone</option>{people.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
         <select aria-label="Format" value={f.format} onChange={(e) => setF({ ...f, format: e.target.value })}><option value="">All formats</option>{FORMATS.map((x) => <option key={x.k} value={x.k}>{x.l}</option>)}</select>
-        {caps.staff && <div className="row grow"><button className="btn" onClick={() => { setPk({ ...pk, client: f.client || clients[0]?.id || '', counts: { ...(cmap[f.client || clients[0]?.id]?.monthly_target || {}) } }); setPack(true); }}><PackagePlus />Monthly pack</button><button className="btn pri" onClick={() => ed.open('content', { preset: { client_id: f.client || undefined } })}><Plus />Content</button></div>}
+        {caps.staff && <div className="row grow"><button className="btn" onClick={() => { setPk({ ...pk, client: f.client || clients[0]?.id || '', counts: packCounts(f.client || clients[0]?.id) }); setPack(true); }}><PackagePlus />Monthly pack</button><button className="btn pri" onClick={() => ed.open('content', { preset: { client_id: f.client || undefined } })}><Plus />Content</button></div>}
       </div>
       {!content.length ? <div className="card"><Empty title={caps.staff ? 'No content yet' : 'No work assigned to you yet'} text={caps.staff ? 'Add reels, posts and videos, or create a whole month for a client with Monthly pack.' : 'When a manager assigns you work it appears here and in My Work.'} /></div>
         : view === 'board' ? (
@@ -96,7 +98,7 @@ function Board() {
         <h2>Monthly content pack</h2>
         <p className="muted small">Creates every item for the month in one go, spread across the calendar as ideas. Adjust dates afterwards by dragging on the calendar.</p>
         <div className="grid2">
-          <div className="fld"><label htmlFor="pc">Client</label><select id="pc" value={pk.client} onChange={(e) => setPk({ ...pk, client: e.target.value, counts: { ...(cmap[e.target.value]?.monthly_target || {}) } })}>{clients.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+          <div className="fld"><label htmlFor="pc">Client</label><select id="pc" value={pk.client} onChange={(e) => setPk({ ...pk, client: e.target.value, counts: packCounts(e.target.value) })}>{clients.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
           <div className="fld"><label htmlFor="pm">Month</label><input id="pm" type="month" value={pk.month} onChange={(e) => setPk({ ...pk, month: e.target.value })} /></div>
           {FORMATS.slice(0, 6).map((x) => <div key={x.k} className="fld"><label>{x.l}s</label><input type="number" min={0} value={pk.counts[x.k] || ''} onChange={(e) => setPk({ ...pk, counts: { ...pk.counts, [x.k]: +e.target.value } })} /></div>)}
           <div className="fld full"><label htmlFor="pa">Assign all to</label><select id="pa" value={pk.assignee} onChange={(e) => setPk({ ...pk, assignee: e.target.value })}><option value="">Assign later</option>{people.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>

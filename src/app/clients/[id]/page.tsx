@@ -6,9 +6,11 @@ import { Pencil, MessageCircle, Plus, Receipt, FileText, Download, ExternalLink,
 import { Shell, RoleGate } from '@/components/shell';
 import { Tabs, Empty, Chip, Track, Modal, Form, confirmBox } from '@/components/ui';
 import { useEditors } from '@/components/editors';
+import { MoodBoard } from '@/components/moodboard';
 import { useMemberMap, StageChip, DueChip, FormatIcon, Person } from '@/components/bits';
 import { useApp, useDb, useRows } from '@/lib/store';
 import { useMoney } from '@/lib/money';
+import { delivery, FREQS } from '@/lib/delivery';
 import { sb, onChanged } from '@/lib/supabase';
 import { makePDF } from '@/lib/pdf';
 import { inr, rs, sum, thisMonth, shiftMonth, mLabel, fdate, fdateY, localDate, fmtLabel, wa, ago, iso, pd, today, uid, FORMATS, cx } from '@/lib/utils';
@@ -44,7 +46,9 @@ function CP() {
 
   const month = content.filter((x: any) => (localDate(x.publish_at) || '').startsWith(ym));
   const published = month.filter((x: any) => x.stage === 'published');
-  const target = sum(Object.values(c.monthly_target || {}), (v: any) => v) || month.length;
+  const dv = delivery(c, content, ym);
+  const target = dv.target;
+  const tick = async (did: string, n: number) => { const cur = +(c.delivered?.[ym]?.[did] || 0); const next = Math.max(0, cur + n); await save({ delivered: { ...(c.delivered || {}), [ym]: { ...(c.delivered?.[ym] || {}), [did]: next } } }); };
   const invs = money.invoices.filter((i: any) => i.client_id === id).sort((a: any, b: any) => (b.issue_date || '').localeCompare(a.issue_date || ''));
   const owes = money.clientOwes(id), paid = money.clientPaid(id);
   const cost = sum(money.expenses.filter((e: any) => e.client_id === id), (e: any) => e.amount) + sum(content.filter((x: any) => x.fee_paid), (x: any) => x.fee);
@@ -56,7 +60,7 @@ function CP() {
     totals: [['Total outstanding', rs(owes), true]], sections: [['Payment details', [settings.bank, settings.upi ? 'UPI: ' + settings.upi : ''].filter(Boolean).join('\n')]], file: 'Statement ' + c.name });
   const reportPDF = async () => {
     await save({ report_notes: { ...(c.report_notes || {}), [ym]: rep } });
-    makePDF({ title: 'Monthly report', no: mLabel(ym, true), settings, agencyName: agency.name, to: { label: 'PREPARED FOR', name: c.name }, meta: [['Month', mLabel(ym, true)], ['Delivered', `${published.length} of ${target}`]],
+    makePDF({ title: 'Monthly report', no: mLabel(ym, true), settings, agencyName: agency.name, to: { label: 'PREPARED FOR', name: c.name }, meta: [['Month', mLabel(ym, true)], ['Delivered', `${dv.done} of ${target}`]],
       table: { head: ['Date', 'Format', 'Content', 'Link'], widths: [70, 80, 215, 150], rows: published.map((x: any) => [fdate(localDate(x.publish_at)), fmtLabel(x.format), x.title, x.links?.live || '']) },
       sections: [['Key numbers', rep.numbers], ['Highlights', rep.highlights], ['Plan for next month', rep.next]], file: `Report ${c.name} ${ym}` });
   };
@@ -71,7 +75,7 @@ function CP() {
   };
 
   const cells = () => { const [y, m] = ym.split('-').map(Number); const first = new Date(y, m - 1, 1); const start = (first.getDay() + 6) % 7; const days = new Date(y, m, 0).getDate(); const out: string[] = []; for (let i = 0; i < 42; i++) { const dn = i - start + 1; if (i >= 35 && dn > days) break; out.push(iso(new Date(y, m - 1, dn))); } return out; };
-  const tabs: [string, string][] = [['overview', 'Overview'], ['calendar', 'Calendar'], ['grid', 'IG grid'], ['work', `Work (${content.length})`], ['projects', `Projects (${projects.length})`], ...(caps.money ? [['money', 'Money'] as [string, string]] : []), ['docs', `Docs (${docs.length})`], ['files', 'Files'], ...(caps.admin ? [['log', 'Log'] as [string, string]] : [])];
+  const tabs: [string, string][] = [['overview', 'Overview'], ['calendar', 'Calendar'], ['grid', 'IG grid'], ['work', `Work (${content.length})`], ['projects', `Projects (${projects.length})`], ...(caps.money ? [['money', 'Money'] as [string, string]] : []), ['mood', 'Mood board'], ['docs', `Docs (${docs.length})`], ['files', 'Files'], ...(caps.admin ? [['log', 'Log'] as [string, string]] : [])];
 
   return (
     <>
@@ -85,7 +89,7 @@ function CP() {
           <button className="btn" onClick={() => ed.open('client', { id })}><Pencil />Edit</button>
         </div>
         <div className="row" style={{ gap: 18 }}>
-          <span style={{ minWidth: 220, flex: 1 }}><span className="small muted">{mLabel(ym, true)}: {published.length} of {target} delivered</span><Track pct={target ? (published.length / target) * 100 : 0} tone="good" /></span>
+          <span style={{ minWidth: 220, flex: 1 }}><span className="small muted">{mLabel(ym, true)}: {dv.done} of {target} delivered</span><Track pct={dv.pct} tone="good" /></span>
           {caps.money && <><span><span className="small muted">Owes you</span><div className="bold num" style={owes ? { color: 'var(--bad)' } : undefined}>{inr(owes)}</div></span>
             <span><span className="small muted">Lifetime paid</span><div className="bold num">{inr(paid)}</div></span>
             <span><span className="small muted">Margin</span><div className="bold num">{paid ? Math.round(((paid - cost) / paid) * 100) + '%' : '—'}</div></span></>}
@@ -104,9 +108,15 @@ function CP() {
           {c.notes && <><h3>Notes</h3><p style={{ whiteSpace: 'pre-line' }}>{c.notes}</p></>}
         </div>
         <div className="col">
-          <div className="card pad col"><h3>Monthly deliverables</h3>
-            {Object.entries(c.monthly_target || {}).filter(([, n]) => +(n as any) > 0).map(([k, n]) => { const done = published.filter((x: any) => x.format === k).length; return <div key={k} className="hbar"><span>{fmtLabel(k)}s</span><Track pct={(done / +(n as any)) * 100} tone="good" /><span className="num small">{done}/{n as any}</span></div>; })}
-            {!Object.values(c.monthly_target || {}).some((n: any) => +n > 0) && <span className="muted small">Set promised deliverables in Edit so delivery is tracked.</span>}
+          <div className="card pad col"><div className="row"><h3>Deliverables · {mLabel(ym, true)}</h3><span className="grow row"><button className="btn sm icon ghost" aria-label="Previous month" onClick={() => setYm(shiftMonth(ym, -1))}><ChevronLeft /></button><button className="btn sm icon ghost" aria-label="Next month" onClick={() => setYm(shiftMonth(ym, 1))}><ChevronRight /></button></span></div>
+            {dv.lines.length ? dv.lines.map((l) => (
+              <div key={l.d.id} className="dlline">
+                <span><b>{l.d.name}</b><div className="small muted">{l.d.qty} {FREQS.find((f) => f[0] === l.d.freq)?.[1]}{l.d.platform ? ' · ' + l.d.platform : ''}{l.contentBased ? ` · ${l.planned} planned` : ''}</div></span>
+                <Track pct={l.target ? (l.done / l.target) * 100 : 0} tone={l.done >= l.target ? 'good' : 'warn'} />
+                <span className="num small nowrap">{l.done}/{l.target}</span>
+                <span className="row nw"><button className="btn sm icon" aria-label={'One less ' + l.d.name} disabled={!l.manual} onClick={() => tick(l.d.id, -1)}>−</button><button className="btn sm icon" aria-label={'Tick one ' + l.d.name} onClick={() => tick(l.d.id, 1)}><Check /></button></span>
+              </div>)) : <span className="muted small">No deliverables yet. Add what you promised (Reels, shoot days, a landing page…) in Edit.</span>}
+            <p className="tiny muted">Published content counts automatically. Use ✓ for anything delivered outside the app, like shoot days or reports.</p>
             <button className="btn sm" onClick={() => ed.open('content', { preset: { client_id: id } })}><Plus />Add content</button>
           </div>
           <div className="card pad col"><h3>Monthly report · {mLabel(ym, true)}</h3>
@@ -150,6 +160,7 @@ function CP() {
           {!invs.length && <tr><td colSpan={6} className="muted">No invoices yet.</td></tr>}</tbody></table></div></div>
       </div>}
 
+      {tab === 'mood' && <MoodBoard clientId={id} />}
       {tab === 'docs' && <div className="col">
         <div className="bar"><span className="muted small">Brand guides, tone, logins and meeting notes. Editors see team docs next to their brief.</span><div className="row grow"><button className="btn" onClick={newBrandGuide}><FilePlus2 />Brand guide</button>
           <button className="btn pri" onClick={async () => { const d = await db.insert('docs', { title: `${c.name} · Notes`, client_id: id, visibility: 'team' }, true); if (d) r.push('/docs/' + d.id); }}><Plus />Doc</button></div></div>

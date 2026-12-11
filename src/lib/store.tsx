@@ -110,18 +110,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 }
 
 /** live rows of one table for the current agency */
-export function useRows<T = any>(table: string, opts: { order?: string; asc?: boolean; filter?: (q: any) => any; deps?: any[]; enabled?: boolean; select?: string } = {}) {
+export function useRows<T = any>(table: string, opts: { order?: string; asc?: boolean; filter?: (q: any) => any; deps?: any[]; enabled?: boolean; select?: string; max?: number } = {}) {
   const { agency } = useApp();
   const [rows, setRows] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
   const enabled = opts.enabled !== false;
+  const seq = useRef(0);
   const load = useCallback(async () => {
     if (!agency || !enabled) { setRows([]); setLoading(false); return; }
-    let q = sb().from(table).select(opts.select || '*').eq('agency_id', agency.id);
-    if (opts.filter) q = opts.filter(q);
-    q = q.order(opts.order || 'created_at', { ascending: !!opts.asc }).limit(2000);
-    const { data } = await q;
-    setRows((data as any) || []); setLoading(false);
+    const my = ++seq.current;
+    // load in pages of 1000 (Supabase's per-request cap) so big agencies see everything
+    const PAGE = 1000, MAX = opts.max || 20000;
+    let all: any[] = [];
+    for (let from = 0; from < MAX; from += PAGE) {
+      let q = sb().from(table).select(opts.select || '*').eq('agency_id', agency.id);
+      if (opts.filter) q = opts.filter(q);
+      q = q.order(opts.order || 'created_at', { ascending: !!opts.asc });
+      if ((opts.order || 'created_at') !== 'id') q = q.order('id', { ascending: true });
+      const { data, error } = await q.range(from, from + PAGE - 1);
+      if (my !== seq.current) return; // a newer load started
+      if (error) { console.error(table, error.message); break; }
+      all = all.concat(data || []);
+      if (!data || data.length < PAGE) break;
+      if (from === 0) setRows(all); // show the first page right away
+    }
+    setRows(all); setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agency?.id, table, enabled, ...(opts.deps || [])]);
   useEffect(() => onChanged((t) => { if (t === table || t === '*') load(); }), [load, table]);
