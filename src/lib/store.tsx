@@ -2,7 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { sb, onChanged } from './supabase';
 import { DEFAULT_SETTINGS, STAFF } from './utils';
-import { MONEY, attachMoney, splitMoney, saveMoney } from './moneyfields';
+import { MONEY, attachMoney, moneyForAgency, mergeMoney, splitMoney, saveMoney } from './moneyfields';
 
 type Ctx = {
   ready: boolean;
@@ -123,6 +123,8 @@ export function useRows<T = any>(table: string, opts: { order?: string; asc?: bo
     // load in pages of 1000 (Supabase's per-request cap) so big agencies see everything
     const PAGE = 1000, MAX = opts.max || 20000;
     let all: any[] = [];
+    // whole-agency lists: fetch the private money rows at the same time as the list itself
+    const moneyP = MONEY[table] && !opts.filter ? moneyForAgency(table, agency.id) : null;
     for (let from = 0; from < MAX; from += PAGE) {
       let q = sb().from(table).select(opts.select || '*').eq('agency_id', agency.id);
       if (opts.filter) q = opts.filter(q);
@@ -135,7 +137,11 @@ export function useRows<T = any>(table: string, opts: { order?: string; asc?: bo
       if (!data || data.length < PAGE) break;
       if (from === 0 && !MONEY[table]) setRows(all); // show the first page right away
     }
-    if (MONEY[table]) { all = await attachMoney(table, all); if (my !== seq.current) return; }
+    if (MONEY[table]) {
+      const found = moneyP ? await moneyP : null;
+      all = found ? mergeMoney(table, all, found) : await attachMoney(table, all);
+      if (my !== seq.current) return;
+    }
     setRows(all); setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agency?.id, table, enabled, ...(opts.deps || [])]);
