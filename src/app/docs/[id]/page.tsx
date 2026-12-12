@@ -50,11 +50,19 @@ function Doc() {
   const docRef = useRef<any>(null);
   const canEdit = !!doc && (caps.staff || doc.created_by === profile?.id);
 
+  // Changes waiting to be saved. Title and body edits are merged so one never
+  // cancels the other (they used to share one timer and the last edit won).
+  const pending = useRef<any>({});
+  const loaded = useRef(false);
   const persist = useCallback((patch: any) => {
+    pending.current = { ...pending.current, ...patch };
     clearTimeout(timer.current);
     setSaved('Saving…');
     timer.current = setTimeout(async () => {
-      const { error } = await sb().from('docs').update(patch).eq('id', id);
+      const toSave = pending.current;
+      pending.current = {};
+      const { error } = await sb().from('docs').update(toSave).eq('id', id);
+      if (error) pending.current = { ...toSave, ...pending.current };
       setSaved(error ? 'Not saved: ' + error.message : 'Saved');
     }, 700);
   }, [id]);
@@ -82,7 +90,9 @@ function Doc() {
   }, [id]);
   useEffect(() => {
     if (!editor || !doc) return;
-    if (editor.getJSON() && docRef.current?.id === doc.id && editor.isEmpty) editor.commands.setContent(doc.content || '', false);
+    // Load the saved body once. Re-running this on every title keystroke reset the
+    // body and fired a content save that wiped out the pending title save.
+    if (!loaded.current && docRef.current?.id === doc.id) { loaded.current = true; editor.commands.setContent(doc.content || '', false); }
     editor.setEditable(canEdit);
   }, [editor, doc, canEdit]);
 
