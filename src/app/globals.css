@@ -443,3 +443,7 @@ th.r, td.r { text-align: right; }
   .inv table th, .inv table td { padding-left: 6px; padding-right: 6px; }
   .inv table { display: block; max-width: 100%; overflow-x: auto; }
 }
+.pwbox { position: relative; display: block; }
+.pwbox input { width: 100%; padding-right: 48px; }
+.pweye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 8px; }
+.pweye:hover { color: var(--ink); } .pweye svg { width: 18px; height: 18px; }

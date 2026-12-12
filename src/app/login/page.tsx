@@ -1,4 +1,5 @@
 'use client';
+import { PasswordInput } from '@/components/ui';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -78,7 +79,7 @@ export default function Login() {
         <form onSubmit={login}>
           <div><h1>Log in</h1><p className="muted" style={{ marginTop: 4 }}>Welcome back to your agency workspace.</p></div>
           <div className="fld"><label htmlFor="em">Email</label><input id="em" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-          <div className="fld"><label htmlFor="pw">Password</label><input id="pw" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+          <div className="fld"><label htmlFor="pw">Password</label><PasswordInput id="pw" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
           {err && <div className="note bad">{err}</div>}
           <button className="btn pri full" disabled={busy}><LogIn />{busy ? 'Logging in…' : 'Log in'}</button>
           <button type="button" className="btn ghost" onClick={() => { setMode('forgot'); setErr(''); }}>Forgot password?</button>

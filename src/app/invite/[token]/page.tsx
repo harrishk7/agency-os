@@ -1,4 +1,5 @@
 'use client';
+import { PasswordInput } from '@/components/ui';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Check } from 'lucide-react';
@@ -50,11 +51,11 @@ export default function Invite() {
           <form onSubmit={accept}>
             <div><h1>Join {info.agency}</h1><p className="muted" style={{ marginTop: 4 }}>{info.email} · {ROLE_LABEL[info.role]}</p></div>
             {info.exists || needLogin ? (
-              <div className="fld"><label htmlFor="pw0">Your existing password</label><input id="pw0" type="password" required value={pw} onChange={(e) => setPw(e.target.value)} /><small>You already have an Agency OS account, so this adds the new workspace to it.</small></div>
+              <div className="fld"><label htmlFor="pw0">Your existing password</label><PasswordInput id="pw0" required value={pw} onChange={(e) => setPw(e.target.value)} /><small>You already have an Agency OS account, so this adds the new workspace to it.</small></div>
             ) : (<>
               <div className="fld"><label htmlFor="n">Your name</label><input id="n" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
               <div className="fld"><label htmlFor="ph">Phone / WhatsApp</label><input id="ph" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
-              <div className="fld"><label htmlFor="p">Choose a password</label><input id="p" type="password" minLength={8} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><small>At least 8 characters.</small></div>
+              <div className="fld"><label htmlFor="p">Choose a password</label><PasswordInput id="p" minLength={8} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><small>At least 8 characters.</small></div>
             </>)}
             {err && <div className="note bad">{err}</div>}
             <button className="btn pri full" disabled={busy}><Check />{busy ? 'Joining…' : 'Accept and continue'}</button>

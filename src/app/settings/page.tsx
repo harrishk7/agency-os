@@ -1,4 +1,5 @@
 'use client';
+import { PasswordInput } from '@/components/ui';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Check, UserPlus, Copy, MessageCircle, Trash2, Plus, Ban, RotateCcw, LogOut, KeyRound, Download, ImagePlus, X, Mail } from 'lucide-react';
@@ -281,7 +282,7 @@ function Profile() {
       <div className="card pad col"><div className="row"><Avatar lg name={p.full_name} src={p.avatar_url} /><div><b>{p.full_name}</b><div className="small muted">{p.email}</div></div></div>
         <Form value={p} onChange={setP} fields={[{ k: 'full_name', l: 'Name', req: true }, { k: 'phone', l: 'Phone / WhatsApp', t: 'tel', h: 'Used for WhatsApp nudges and phone login.' }, ...(!caps.staff ? [{ k: 'upi', l: 'UPI ID (for payouts)' } as F] : [{ k: 'upi', l: 'UPI ID' } as F]), { k: 'skills', l: 'Skills and tools' }, { k: 'avatar_url', l: 'Photo link', w: 'full', ph: 'https://…' }]} />
         <div><button className="btn pri" onClick={save}><Check />Save profile</button></div></div>
-      <div className="card pad col"><h3>Password</h3><div className="fld"><label htmlFor="np">New password</label><input id="np" type="password" minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} /><small>At least 8 characters.</small></div>
+      <div className="card pad col"><h3>Password</h3><div className="fld"><label htmlFor="np">New password</label><PasswordInput id="np" minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} /><small>At least 8 characters.</small></div>
         <div className="row"><button className="btn" onClick={async () => { if (pw.length < 8) return toast('Use at least 8 characters', true); const { error } = await sb().auth.updateUser({ password: pw }); if (error) toast(error.message, true); else { setPw(''); toast('Password changed', false); } }}><KeyRound />Change password</button>
           <button className="btn ghost" onClick={async () => { await sb().auth.signOut({ scope: 'global' }); location.href = '/login'; }}><LogOut />Log out on all devices</button></div></div>
     </div>

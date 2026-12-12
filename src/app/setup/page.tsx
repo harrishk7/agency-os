@@ -1,4 +1,5 @@
 'use client';
+import { PasswordInput } from '@/components/ui';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Shield } from 'lucide-react';
@@ -33,7 +34,7 @@ export default function Setup() {
             <div><h1>Create the super admin</h1><p className="muted" style={{ marginTop: 4 }}>This page works once. After this, people join only by invite.</p></div>
             <div className="fld"><label htmlFor="n">Your name</label><input id="n" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
             <div className="fld"><label htmlFor="e">Email</label><input id="e" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-            <div className="fld"><label htmlFor="p">Password</label><input id="p" type="password" minLength={8} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><small>At least 8 characters.</small></div>
+            <div className="fld"><label htmlFor="p">Password</label><PasswordInput id="p" minLength={8} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><small>At least 8 characters.</small></div>
             {err && <div className="note bad">{err}</div>}
             <button className="btn pri full" disabled={busy}><Shield />{busy ? 'Creating…' : 'Create super admin'}</button>
           </form>

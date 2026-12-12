@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect, useState } from 'react';
-import { X, Sparkles } from 'lucide-react';
+import { X, Sparkles , Eye, EyeOff } from 'lucide-react';
 import { initials, cx } from '@/lib/utils';
 
 export function Drawer({ open, title, onClose, children, foot, wide }: { open: boolean; title: React.ReactNode; onClose: () => void; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean }) {
@@ -104,4 +104,17 @@ export function missing(fields: F[], value: any) {
 function toLocalInput(ts: string) {
   const d = new Date(ts); const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** password box with an eye button to show or hide what you typed */
+export function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false);
+  return (
+    <span className="pwbox">
+      <input {...props} type={show ? 'text' : 'password'} />
+      <button type="button" className="pweye" aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show} onClick={() => setShow(!show)}>
+        {show ? <EyeOff /> : <Eye />}
+      </button>
+    </span>
+  );
 }
