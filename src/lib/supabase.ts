@@ -7,7 +7,11 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config';
 // so lists and detail pages refresh right away, whether or not the
 // database's live-update signal arrives.
 const bus = typeof window !== 'undefined' ? new EventTarget() : null;
-const ALIASES: Record<string, string[]> = { clients: ['client_directory'] };
+const ALIASES: Record<string, string[]> = {
+  clients: ['client_directory'],
+  // private money tables refresh the records they belong to
+  client_money: ['clients', 'client_directory'], lead_money: ['leads'], project_money: ['projects'], content_pay: ['content'],
+};
 export function announce(table: string) {
   if (!bus) return;
   [table, ...(ALIASES[table] || [])].forEach((t) => bus.dispatchEvent(new CustomEvent('changed', { detail: t })));

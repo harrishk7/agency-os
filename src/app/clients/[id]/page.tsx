@@ -12,6 +12,7 @@ import { useApp, useDb, useRows } from '@/lib/store';
 import { useMoney } from '@/lib/money';
 import { delivery, FREQS } from '@/lib/delivery';
 import { sb, onChanged } from '@/lib/supabase';
+import { attachMoneyOne } from '@/lib/moneyfields';
 import { makePDF } from '@/lib/pdf';
 import { inr, rs, sum, thisMonth, shiftMonth, mLabel, fdate, fdateY, localDate, fmtLabel, wa, ago, iso, pd, today, uid, FORMATS, cx } from '@/lib/utils';
 
@@ -38,7 +39,7 @@ function CP() {
   const [file, setFile] = useState<any>(null);
   const [rep, setRep] = useState<any>(null);
 
-  const load = async () => { const { data } = await sb().from('clients').select('*').eq('id', id).single(); setC(data); };
+  const load = async () => { const { data } = await sb().from('clients').select('*').eq('id', id).single(); setC(await attachMoneyOne('clients', data)); };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
   useEffect(() => onChanged((t) => { if (t === 'clients' || t === '*') load(); }), /* eslint-disable-next-line */ [id]);
   useEffect(() => { if (c) setRep(c.report_notes?.[ym] || {}); }, [c, ym]);

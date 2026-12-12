@@ -34,14 +34,17 @@ $$;
 -- ============ both agencies build their workspace (interleaved) ============
 set role authenticated;
 select pg_temp.act('ffffffff-0000-0000-0000-000000000001');
-insert into clients (id, agency_id, name, retainer, deliverables) values ('ffffffff-0000-0000-0000-0000000000c1', 'ffffffff-0000-0000-0000-00000000000a', 'Same Name Cafe', 40000, '[{"id":"d_reel","name":"Reels","qty":8,"freq":"month"}]');
+insert into clients (id, agency_id, name, deliverables) values ('ffffffff-0000-0000-0000-0000000000c1', 'ffffffff-0000-0000-0000-00000000000a', 'Same Name Cafe', '[{"id":"d_reel","name":"Reels","qty":8,"freq":"month"}]');
+insert into client_money (client_id, agency_id, retainer) values ('ffffffff-0000-0000-0000-0000000000c1', 'ffffffff-0000-0000-0000-00000000000a', 40000);
 select pg_temp.act('ffffffff-0000-0000-0000-000000000003');
-insert into clients (id, agency_id, name, retainer) values ('ffffffff-0000-0000-0000-0000000000c2', 'ffffffff-0000-0000-0000-00000000000b', 'Same Name Cafe', 15000);
+insert into clients (id, agency_id, name) values ('ffffffff-0000-0000-0000-0000000000c2', 'ffffffff-0000-0000-0000-00000000000b', 'Same Name Cafe');
+insert into client_money (client_id, agency_id, retainer) values ('ffffffff-0000-0000-0000-0000000000c2', 'ffffffff-0000-0000-0000-00000000000b', 15000);
 select pg_temp.act('ffffffff-0000-0000-0000-000000000001');
 insert into content (id, agency_id, client_id, title, stage, assignee_id) values ('ffffffff-0000-0000-0000-0000000000d1', 'ffffffff-0000-0000-0000-00000000000a', 'ffffffff-0000-0000-0000-0000000000c1', 'A reel', 'editing', 'ffffffff-0000-0000-0000-000000000002');
 insert into invoices (id, agency_id, client_id, number, status, lines) values ('ffffffff-0000-0000-0000-0000000000e1', 'ffffffff-0000-0000-0000-00000000000a', 'ffffffff-0000-0000-0000-0000000000c1', 'INV/26-27/001', 'sent', '[{"desc":"A","qty":1,"rate":40000}]');
 insert into mood_items (agency_id, client_id, kind, title) values ('ffffffff-0000-0000-0000-00000000000a', 'ffffffff-0000-0000-0000-0000000000c1', 'note', 'A secret moodboard note');
-insert into leads (agency_id, company, value) values ('ffffffff-0000-0000-0000-00000000000a', 'A lead', 90000);
+insert into leads (id, agency_id, company) values ('ffffffff-0000-0000-0000-0000000000f1', 'ffffffff-0000-0000-0000-00000000000a', 'A lead');
+insert into lead_money (lead_id, agency_id, value) values ('ffffffff-0000-0000-0000-0000000000f1', 'ffffffff-0000-0000-0000-00000000000a', 90000);
 insert into projects (agency_id, client_id, name) values ('ffffffff-0000-0000-0000-00000000000a', 'ffffffff-0000-0000-0000-0000000000c1', 'A project');
 insert into services (agency_id, name, rate) values ('ffffffff-0000-0000-0000-00000000000a', 'A service', 25000);
 insert into docs (agency_id, title, visibility, created_by) values ('ffffffff-0000-0000-0000-00000000000a', 'A team doc', 'team', 'ffffffff-0000-0000-0000-000000000001');
@@ -78,7 +81,7 @@ insert into _r (area, test, expected, actual) select 'Owner B sees', 'none of A'
 
 -- ============ Owner B attacks Agency A ============
 do $$ declare k int; tot int := 0; begin
-  update clients set retainer = 1 where id = 'ffffffff-0000-0000-0000-0000000000c1'; get diagnostics k = row_count; tot := tot + k;
+  update client_money set retainer = 1 where client_id = 'ffffffff-0000-0000-0000-0000000000c1'; get diagnostics k = row_count; tot := tot + k;
   update content set title = 'hacked' where id = 'ffffffff-0000-0000-0000-0000000000d1'; get diagnostics k = row_count; tot := tot + k;
   update invoices set status = 'cancelled' where id = 'ffffffff-0000-0000-0000-0000000000e1'; get diagnostics k = row_count; tot := tot + k;
   update mood_items set title = 'hacked' where agency_id = 'ffffffff-0000-0000-0000-00000000000a'; get diagnostics k = row_count; tot := tot + k;
@@ -147,7 +150,7 @@ end $$;
 reset role;
 
 -- ============ what Agency A looks like after all of that ============
-insert into _r (area, test, expected, actual) select 'A afterwards', 'A''s client untouched (retainer 40000)', '40000', retainer::text from clients where id = 'ffffffff-0000-0000-0000-0000000000c1';
+insert into _r (area, test, expected, actual) select 'A afterwards', 'A''s client untouched (retainer 40000)', '40000', retainer::text from client_money where client_id = 'ffffffff-0000-0000-0000-0000000000c1';
 insert into _r (area, test, expected, actual) select 'A afterwards', 'A''s reel untouched', 'A reel / editing', title || ' / ' || stage from content where id = 'ffffffff-0000-0000-0000-0000000000d1';
 insert into _r (area, test, expected, actual) select 'A afterwards', 'A''s team still 2 people', '2', count(*)::text from memberships where agency_id = 'ffffffff-0000-0000-0000-00000000000a';
 

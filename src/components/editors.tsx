@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Check, Trash2, MessageCircle, ExternalLink, BadgeCheck, Plus, X } from 'lucide-react';
 import { useApp, useDb, useRows, toastNow } from '@/lib/store';
 import { sb } from '@/lib/supabase';
+import { MONEY, attachMoneyOne } from '@/lib/moneyfields';
 import {
   STAGES, FORMATS, PLATFORMS, L_STAGES, SOURCES, LOST, ECATS, MODES, STATES, EVENT_KINDS, PRIORITIES, CLIENT_COLORS,
   today, addDays, wa, fdateY, uid, ROLE_LABEL,
@@ -49,6 +50,7 @@ export function useMemberOpts(all = true) {
 async function loadOne(table: string, id?: string) {
   if (!id) return null;
   const { data } = await sb().from(table).select('*').eq('id', id).single();
+  if (data && MONEY[table]) return attachMoneyOne(table, data);
   return data;
 }
 // remembers what the record looked like when the form opened, so a save sends only what you changed
@@ -68,7 +70,8 @@ export async function saveChanges(db: ReturnType<typeof useDb>, table: string, i
   for (const k of Object.keys(next)) if (!SKIP.has(k) && !same(next[k], orig?.[k])) changed[k] = next[k];
   if (!Object.keys(changed).length) { if (!quiet) toastNow('No changes to save', false); return orig || next; }
   if (orig) {
-    const { data: cur } = await sb().from(table).select('*').eq('id', id).maybeSingle();
+    const { data: cur0 } = await sb().from(table).select('*').eq('id', id).maybeSingle();
+    const cur: any = MONEY[table] ? await attachMoneyOne(table, cur0) : cur0;
     if (!cur) { toastNow('This was deleted by someone else.'); return null; }
     const clash = Object.keys(changed).filter((k) => !same(cur[k], orig[k]) && !same(cur[k], changed[k]));
     if (clash.length) {
@@ -128,7 +131,7 @@ export function ContentEditor({ id, preset, close }: { id?: string; preset?: any
     { k: 'soft_date', l: 'Soft deadline', t: 'date', dis: !caps.staff },
     { k: 'hard_date', l: 'Hard deadline', t: 'date', dis: !caps.staff },
     { k: 'publish_at', l: 'Publish date & time', t: 'datetime', dis: !caps.staff },
-    ...(caps.staff ? [{ k: 'fee', l: 'Freelancer fee (₹)', t: 'number' } as F] : []),
+    ...(caps.money ? [{ k: 'fee', l: 'Freelancer fee (₹)', t: 'number' } as F] : []),
     { k: 'brief', l: 'Brief / script', t: 'textarea', w: 'full', rows: 5, dis: !caps.staff },
     { k: 'caption', l: 'Caption & hashtags', t: 'textarea', w: 'full', rows: 3 },
   ];
@@ -281,7 +284,7 @@ export function EventEditor({ id, preset, close }: { id?: string; preset?: any; 
 
 // ---------- lead ----------
 export function LeadEditor({ id, preset, close }: { id?: string; preset?: any; close: () => void }) {
-  const { profile, members, settings, agency } = useApp();
+  const { profile, members, settings, agency, caps } = useApp();
   const db = useDb();
   const [l, setL, origL] = useRecord('leads', id, () => ({ company: '', stage: 'new', source: 'Instagram', temp: 'warm', owner_id: profile?.id, next_date: addDays(today(), 2), log: [], state: settings.state, ...preset }));
   const [act, setAct] = useState<any>({ type: 'Call', text: '', next: addDays(today(), 3) });
@@ -294,7 +297,7 @@ export function LeadEditor({ id, preset, close }: { id?: string; preset?: any; c
     { k: 'source', l: 'Source', t: 'select', o: SOURCES }, { k: 'stage', l: 'Stage', t: 'select', o: L_STAGES.map((s) => [s.k, s.l]) },
     { k: 'temp', l: 'Temperature', t: 'select', o: [['hot', 'Hot'], ['warm', 'Warm'], ['cold', 'Cold']] }, { k: 'owner_id', l: 'Owner', t: 'select', o: owners },
     { k: 'need', l: 'Requirement', w: 'full', ph: 'Social media management, 12 reels a month' },
-    { k: 'value', l: 'Expected monthly value (₹)', t: 'number' }, { k: 'next_date', l: 'Next follow-up', t: 'date' },
+    ...(caps.money ? [{ k: 'value', l: 'Expected monthly value (₹)', t: 'number' } as F] : []), { k: 'next_date', l: 'Next follow-up', t: 'date' },
     { k: 'city', l: 'City' }, { k: 'state', l: 'State', t: 'select', o: STATES },
     ...(l.stage === 'lost' ? [{ k: 'lost_reason', l: 'Why was it lost?', t: 'select', o: LOST, blank: 'Choose…' } as F] : []),
     { k: 'link', l: 'Instagram or website', w: 'full' }, { k: 'notes', l: 'Notes', t: 'textarea', w: 'full' },
@@ -358,7 +361,7 @@ export async function leadWon(lead: any, db: any, members: any[], settings: any)
 
 // ---------- client (create / quick edit) ----------
 export function ClientEditor({ id, preset, close }: { id?: string; preset?: any; close: () => void }) {
-  const { profile, members, settings } = useApp();
+  const { profile, members, settings, caps } = useApp();
   const db = useDb();
   const [c, setC, origC] = useRecord('clients', id, () => ({ name: '', status: 'active', contract: 'retainer', owner_id: profile?.id, start_date: today(), state: settings.state, color: CLIENT_COLORS[0], approval_mode: 'single', contacts: [], monthly_target: {}, deliverables: [], ...preset }));
   const { rows: services } = useRows('services', { order: 'name', asc: true });
@@ -372,7 +375,7 @@ export function ClientEditor({ id, preset, close }: { id?: string; preset?: any;
     { k: 'name', l: 'Brand name', req: true }, { k: 'legal_name', l: 'Legal name (for invoices)' },
     { k: 'status', l: 'Status', t: 'select', o: [['active', 'Active'], ['paused', 'Paused'], ['churned', 'Churned']] },
     { k: 'contract', l: 'Contract', t: 'select', o: [['retainer', 'Retainer'], ['project', 'Project-based'], ['hourly', 'Hourly']] },
-    { k: 'retainer', l: 'Monthly retainer (₹)', t: 'number' }, { k: 'owner_id', l: 'Account owner', t: 'select', o: owners },
+    ...(caps.money ? [{ k: 'retainer', l: 'Monthly retainer (₹)', t: 'number' } as F] : []), { k: 'owner_id', l: 'Account owner', t: 'select', o: owners },
     { k: 'start_date', l: 'Start date', t: 'date' }, { k: 'renewal_date', l: 'Renewal date', t: 'date' },
     { k: 'gstin', l: 'GSTIN' }, { k: 'state', l: 'State', t: 'select', o: STATES },
     { k: 'invoice_template', l: 'Invoice template', t: 'select', o: TEMPLATES.map(([k, l]) => [k, l]), blank: 'Agency default' },

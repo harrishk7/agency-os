@@ -85,12 +85,12 @@ function Board() {
                   </button>))}
               </section>); })}</div>
         ) : (
-          <div className="card"><div className="tw"><table className="stack"><thead><tr><th>Content</th><th>Client</th><th>Stage</th><th>Assigned</th><th>Soft</th><th>Hard</th><th>Publish</th>{caps.staff && <th className="r">Fee</th>}</tr></thead><tbody>
+          <div className="card"><div className="tw"><table className="stack"><thead><tr><th>Content</th><th>Client</th><th>Stage</th><th>Assigned</th><th>Soft</th><th>Hard</th><th>Publish</th>{caps.money && <th className="r">Fee</th>}</tr></thead><tbody>
             {list.sort((a: any, b: any) => (a.publish_at || '9').localeCompare(b.publish_at || '9')).map((c: any) => (
               <tr key={c.id} className="link" onClick={() => r.push('/work/' + c.id)}>
                 <td data-l="Content"><span className="row nw"><FormatIcon f={c.format} /><b>{c.title}</b></span></td><td data-l="Client">{cmap[c.client_id]?.name}</td><td data-l="Stage"><StageChip s={c.stage} /></td>
                 <td data-l="Assigned">{mm[c.assignee_id]?.name || '—'}</td><td data-l="Soft">{fdate(c.soft_date)}</td><td data-l="Hard">{fdate(c.hard_date)}</td><td data-l="Publish">{fdate(localDate(c.publish_at))}</td>
-                {caps.staff && <td className="r" data-l="Fee">{c.fee ? '₹' + c.fee : ''}</td>}
+                {caps.money && <td className="r" data-l="Fee">{c.fee ? '₹' + c.fee : ''}</td>}
               </tr>))}
           </tbody></table></div></div>
         )}

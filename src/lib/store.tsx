@@ -2,6 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { sb, onChanged } from './supabase';
 import { DEFAULT_SETTINGS, STAFF } from './utils';
+import { MONEY, attachMoney, splitMoney, saveMoney } from './moneyfields';
 
 type Ctx = {
   ready: boolean;
@@ -132,8 +133,9 @@ export function useRows<T = any>(table: string, opts: { order?: string; asc?: bo
       if (error) { console.error(table, error.message); break; }
       all = all.concat(data || []);
       if (!data || data.length < PAGE) break;
-      if (from === 0) setRows(all); // show the first page right away
+      if (from === 0 && !MONEY[table]) setRows(all); // show the first page right away
     }
+    if (MONEY[table]) { all = await attachMoney(table, all); if (my !== seq.current) return; }
     setRows(all); setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agency?.id, table, enabled, ...(opts.deps || [])]);
@@ -143,8 +145,10 @@ export function useRows<T = any>(table: string, opts: { order?: string; asc?: bo
     if (!agency || !enabled) return;
     let t: any;
     const ch = sb().channel(`${table}-${agency.id}-${Math.random().toString(36).slice(2)}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table, filter: `agency_id=eq.${agency.id}` }, () => { clearTimeout(t); t = setTimeout(load, 250); })
-      .subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table, filter: `agency_id=eq.${agency.id}` }, () => { clearTimeout(t); t = setTimeout(load, 250); });
+    // money fields live in a private table: refresh when those change too
+    if (MONEY[table]) ch.on('postgres_changes', { event: '*', schema: 'public', table: MONEY[table].table, filter: `agency_id=eq.${agency.id}` }, () => { clearTimeout(t); t = setTimeout(load, 250); });
+    ch.subscribe();
     return () => { clearTimeout(t); sb().removeChannel(ch); };
   }, [load, agency?.id, table, enabled]);
   return { rows, loading, reload: load, setRows };
@@ -157,17 +161,29 @@ export function useDb() {
     if (!agency) return;
     await sb().from('activity').insert({ agency_id: agency.id, action, entity, entity_id: id, summary, actor_name: profile?.full_name });
   }, [agency, profile]);
+  // money fields (retainer, lead/project value, fees) go to their private table
   const insert = useCallback(async (table: string, row: any, quiet = false) => {
-    const { data, error } = await sb().from(table).insert({ agency_id: agency.id, ...row }).select().single();
+    const [base, money] = splitMoney(table, row);
+    const { data, error } = await sb().from(table).insert({ agency_id: agency.id, ...base }).select().single();
     if (error) { toast(error.message, true); return null; }
+    if (money) {
+      const mErr = await saveMoney(table, data.id, agency.id, money);
+      if (mErr) { toast('Saved, but the amount was not: ' + mErr, true); return data; }
+    }
     if (!quiet) toast('Saved');
-    return data;
+    return money ? { ...data, ...money } : data;
   }, [agency, toast]);
   const update = useCallback(async (table: string, id: string, patch: any, quiet = false) => {
-    const { data, error } = await sb().from(table).update(patch).eq('id', id).select().single();
+    const [base, money] = splitMoney(table, patch);
+    const q = Object.keys(base).length ? sb().from(table).update(base).eq('id', id).select().single() : sb().from(table).select('*').eq('id', id).single();
+    const { data, error } = await q;
     if (error) { toast(error.message, true); return null; }
+    if (money) {
+      const mErr = await saveMoney(table, id, data.agency_id, money);
+      if (mErr) { toast('The amount was not saved: ' + mErr, true); return null; }
+    }
     if (!quiet) toast('Saved');
-    return data;
+    return MONEY[table] ? (await attachMoney(table, [data]))[0] : data;
   }, [toast]);
   const remove = useCallback(async (table: string, id: string) => {
     const { error } = await sb().from(table).delete().eq('id', id);

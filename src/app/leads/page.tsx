@@ -12,7 +12,7 @@ import { L_STAGES, SOURCES, inr, sum, today, fdate, cx } from '@/lib/utils';
 export default function Leads() { return <Shell title="Leads"><Suspense><RoleGate cap="leads"><L /></RoleGate></Suspense></Shell>; }
 
 function L() {
-  const { members, settings, agency, toast, profile } = useApp();
+  const { members, settings, agency, toast, profile, caps } = useApp();
   const ed = useEditors();
   const db = useDb();
   const mm = useMemberMap();
@@ -39,7 +39,7 @@ function L() {
       <button className="kc" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)} onClick={() => ed.open('lead', { id: l.id })}>
         <span className="t">{l.company}</span><span className="m">{l.need || l.contact || l.source}</span>
         <span className="f"><span className="dot" style={{ background: l.temp === 'hot' ? 'var(--accent)' : l.temp === 'warm' ? '#C99A3A' : '#8E98A8' }} title={l.temp} />
-          {l.value ? <span className="small num">{inr(l.value)}/mo</span> : null}
+          {caps.money && l.value ? <span className="small num">{inr(l.value)}/mo</span> : null}
           {!['won', 'lost'].includes(l.stage) && (l.next_date ? <Chip tone={late ? 'bad' : l.next_date === t ? 'acc' : 'mute'}>{late ? 'Missed ' : ''}{fdate(l.next_date)}</Chip> : <Chip tone="warn">No follow-up</Chip>)}
           <Person id={l.owner_id} map={mm} /></span>
       </button>
@@ -59,14 +59,14 @@ function L() {
         : view === 'board' ? (
           <div className="board">{L_STAGES.map((s) => { const ls = list.filter((l: any) => l.stage === s.k).sort((a: any, b: any) => (a.next_date || '9').localeCompare(b.next_date || '9'));
             return <section key={s.k} className={cx('colm', over === s.k && 'over')} onDragOver={(e) => { e.preventDefault(); setOver(s.k); }} onDragLeave={() => setOver(null)} onDrop={(e) => { e.preventDefault(); drop(e.dataTransfer.getData('text/plain'), s.k); }}>
-              <h3>{s.l}<span className="n">{ls.length}</span><span className="v">{ls.length ? inr(sum(ls, (l: any) => l.value)) : ''}</span></h3>
+              <h3>{s.l}<span className="n">{ls.length}</span><span className="v">{caps.money && ls.length ? inr(sum(ls, (l: any) => l.value)) : ''}</span></h3>
               {ls.map((l: any) => <Card key={l.id} l={l} />)}</section>; })}</div>
         ) : (
-          <div className="card"><div className="tw"><table className="stack"><thead><tr><th>Company</th><th>Stage</th><th>Source</th><th className="r">Value / mo</th><th>Follow-up</th><th>Owner</th></tr></thead><tbody>
+          <div className="card"><div className="tw"><table className="stack"><thead><tr><th>Company</th><th>Stage</th><th>Source</th>{caps.money && <th className="r">Value / mo</th>}<th>Follow-up</th><th>Owner</th></tr></thead><tbody>
             {list.slice().sort((a: any, b: any) => (a.next_date || '9').localeCompare(b.next_date || '9')).map((l: any) => (
               <tr key={l.id} className="link" onClick={() => ed.open('lead', { id: l.id })}><td data-l="Company"><b>{l.company}</b><div className="small muted">{l.need}</div></td>
                 <td data-l="Stage"><Chip tone={l.stage === 'won' ? 'good' : l.stage === 'lost' ? 'mute' : ''}>{L_STAGES.find((s) => s.k === l.stage)?.l}</Chip></td><td data-l="Source">{l.source}</td>
-                <td className="r" data-l="Value">{l.value ? inr(l.value) : ''}</td><td data-l="Follow-up">{l.next_date ? <Chip tone={l.next_date < t && !['won', 'lost'].includes(l.stage) ? 'bad' : 'mute'}>{fdate(l.next_date)}</Chip> : ''}</td><td data-l="Owner">{mm[l.owner_id]?.name}</td></tr>))}
+                {caps.money && <td className="r" data-l="Value">{l.value ? inr(l.value) : ''}</td>}<td data-l="Follow-up">{l.next_date ? <Chip tone={l.next_date < t && !['won', 'lost'].includes(l.stage) ? 'bad' : 'mute'}>{fdate(l.next_date)}</Chip> : ''}</td><td data-l="Owner">{mm[l.owner_id]?.name}</td></tr>))}
           </tbody></table></div></div>
         )}
       <Modal open={form} onClose={() => setForm(false)}>

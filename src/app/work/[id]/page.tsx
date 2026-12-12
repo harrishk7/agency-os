@@ -12,6 +12,7 @@ import { useEditors, useClientList } from '@/components/editors';
 import { useMemberMap, StageChip } from '@/components/bits';
 import { useApp, useDb, useRows } from '@/lib/store';
 import { sb, onChanged } from '@/lib/supabase';
+import { attachMoneyOne } from '@/lib/moneyfields';
 import { fdateY, fmtLabel, platLabel, ago, wa, inr, cx } from '@/lib/utils';
 import { embedOf } from '@/lib/embed';
 
@@ -52,7 +53,7 @@ function Page() {
   const [share, setShare] = useState('');
   const [showRes, setShowRes] = useState(false);
 
-  const load = async () => { const { data } = await sb().from('content').select('*').eq('id', id).single(); if (!data) setMissing(true); else { setC(data); setVer((v) => v ?? (data.versions?.length ? data.versions.length : null)); } };
+  const load = async () => { const { data: d0 } = await sb().from('content').select('*').eq('id', id).single(); const data = await attachMoneyOne('content', d0); if (!data) setMissing(true); else { setC(data); setVer((v) => v ?? (data.versions?.length ? data.versions.length : null)); } };
   useEffect(() => {
     load();
     const ch = sb().channel('content-' + id).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'content', filter: `id=eq.${id}` }, (p: any) => setC(p.new)).subscribe();
@@ -191,7 +192,7 @@ function Page() {
               <span>Hard deadline</span><span>{fdateY(c.hard_date)}</span>
               <span>Publish</span><span>{c.publish_at ? new Date(c.publish_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</span>
               <span>Revisions</span><span><Chip tone={c.revisions >= limit ? 'bad' : 'mute'}>{c.revisions || 0} of {limit}</Chip></span>
-              {caps.staff && <><span>Fee</span><span>{c.fee ? inr(c.fee) : '—'}{c.fee_paid ? ' · paid' : ''}</span></>}
+              {caps.money && <><span>Fee</span><span>{c.fee ? inr(c.fee) : '—'}{c.fee_paid ? ' · paid' : ''}</span></>}
             </div>
             {c.revisions >= limit && caps.staff && <div className="note warn">Revision limit reached. Consider an extra-revision charge on the next invoice.</div>}
             {caps.staff && assignee && <div className="row">
