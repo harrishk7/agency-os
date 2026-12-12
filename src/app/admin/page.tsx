@@ -72,6 +72,8 @@ function Console() {
         </table></div></div>
       )}
 
+      <ResetCodes />
+
       <Modal open={creating} onClose={() => setCreating(false)}>
         <h2>New agency workspace</h2>
         <div className="fld"><label htmlFor="an">Agency name *</label><input id="an" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
@@ -117,5 +119,36 @@ function Console() {
         </>}
       </Drawer>
     </>
+  );
+}
+
+function ResetCodes() {
+  const { toast } = useApp();
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<any>(null);
+  const make = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setOut(null);
+    try { setOut(await api('/api/admin/reset-code', { email })); } catch (er: any) { toast(er.message, true); }
+    setBusy(false);
+  };
+  const msg = out ? `Your Agency OS password reset code is ${out.code}. Open ${location.origin}/login, tap "Forgot password?", enter your email (${out.email}), this code and a new password. The code works once and expires within a day.` : '';
+  return (
+    <div className="card pad col" style={{ maxWidth: 720 }}>
+      <h3>Reset someone's password</h3>
+      <p className="small muted">Make a one-time reset code and send it to the person. They enter it on the login page under "Forgot password?". A code works once and expires within a day. To reset your own password, use your passkey there.</p>
+      <form className="row" onSubmit={make}>
+        <input type="email" required placeholder="person@agency.com" aria-label="Their email" value={email} onChange={(e) => setEmail(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
+        <button className="btn pri" disabled={busy}>{busy ? 'Making…' : 'Make reset code'}</button>
+      </form>
+      {out && <div className="note good col">
+        <span>Reset code for <b>{out.name}</b>:</span>
+        <b className="num" style={{ fontSize: 26, letterSpacing: '.15em' }}>{out.code}</b>
+        <div className="row">
+          <button className="btn sm" onClick={() => { navigator.clipboard?.writeText(msg); toast('Message copied', false); }}><Copy />Copy message</button>
+          <a className="btn sm" href={'https://wa.me/?text=' + encodeURIComponent(msg)} target="_blank" rel="noopener"><MessageCircle />Send on WhatsApp</a>
+        </div>
+      </div>}
+    </div>
   );
 }

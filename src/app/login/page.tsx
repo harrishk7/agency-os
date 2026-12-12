@@ -35,11 +35,17 @@ export default function Login() {
     if (error) setErr(error.message === 'Invalid login credentials' ? 'That email and password do not match. Try again or reset your password.' : error.message);
     else r.replace('/');
   };
+  const [rcode, setRcode] = useState('');
+  const [npw, setNpw] = useState('');
   const forgot = async (e: React.FormEvent) => {
-    e.preventDefault(); setErr(''); setBusy(true);
-    const { error } = await sb().auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + '/reset' });
+    e.preventDefault(); setErr(''); setMsg(''); setBusy(true);
+    try {
+      const r2 = await fetch('/api/reset-password', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code: rcode, password: npw }) });
+      const j = await r2.json();
+      if (!r2.ok) setErr(j.error || 'Could not reset the password.');
+      else { setMsg('Password changed. Log in with your new password.'); setPassword(''); setRcode(''); setNpw(''); setTimeout(() => setMode('pw'), 1500); }
+    } catch { setErr('Could not reach the server. Try again.'); }
     setBusy(false);
-    if (error) setErr(error.message); else setMsg('Check your email for a link to set a new password.');
   };
   const sendCode = async () => {
     setErr(''); setBusy(true);
@@ -91,10 +97,12 @@ export default function Login() {
       )}
       {mode === 'forgot' && (
         <form onSubmit={forgot}>
-          <div><h1>Reset password</h1><p className="muted" style={{ marginTop: 4 }}>We'll email you a link to choose a new one.</p></div>
-          <div className="fld"><label htmlFor="em2">Email</label><input id="em2" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <div><h1>Reset password</h1><p className="muted" style={{ marginTop: 4 }}>Ask your super admin for a reset code, then choose a new password.</p></div>
+          <div className="fld"><label htmlFor="em2">Email</label><input id="em2" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <div className="fld"><label htmlFor="rc">Reset code</label><input id="rc" required autoComplete="off" placeholder="ABCD-2345" value={rcode} onChange={(e) => setRcode(e.target.value)} style={{ letterSpacing: '.12em' }} /></div>
+          <div className="fld"><label htmlFor="np2">New password</label><PasswordInput id="np2" minLength={8} required autoComplete="new-password" value={npw} onChange={(e) => setNpw(e.target.value)} /><small>At least 8 characters.</small></div>
           {err && <div className="note bad">{err}</div>}{msg && <div className="note good">{msg}</div>}
-          <button className="btn pri full" disabled={busy}><Mail />Send reset link</button>
+          <button className="btn pri full" disabled={busy}>{busy ? 'Saving…' : 'Set new password'}</button>
           <button type="button" className="btn ghost" onClick={() => setMode('pw')}>Back to log in</button>
         </form>
       )}
