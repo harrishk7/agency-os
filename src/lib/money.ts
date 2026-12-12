@@ -17,15 +17,26 @@ export function useMoney() {
       const balance = i.status === 'cancelled' || i.status === 'draft' ? 0 : Math.max(0, total - paid);
       return { ...i, ...c, total, paid, state, balance, client: cmap[i.client_id] };
     });
-    const payments = invoices.flatMap((i: any) => (i.payments || []).map((p: any) => ({ ...p, inv: i })));
-    const collectedIn = (ym: string) => sum(payments.filter((p: any) => (p.date || '').startsWith(ym)), (p: any) => p.amount);
+    // each payment (plus any TDS the client kept back) settles part of the invoice; split that part into
+    // the agency's own income and the GST it collected for the government, so profit never counts GST
+    const payments = invoices.flatMap((i: any) => (i.payments || []).map((p: any) => {
+      const settled = (+p.amount || 0) + (+p.tds || 0);
+      const share = i.total > 0 ? settled / i.total : 0;
+      const gst = share * ((i.cg || 0) + (i.sg || 0) + (i.ig || 0));
+      return { ...p, inv: i, gst, net: settled - gst };
+    }));
+    const inMonth = (ym: string) => payments.filter((p: any) => (p.date || '').startsWith(ym));
+    const collectedIn = (ym: string) => sum(inMonth(ym), (p: any) => p.amount);
+    /** income for the month without GST (TDS counts: it is the agency's money, held as tax credit) */
+    const earnedIn = (ym: string) => sum(inMonth(ym), (p: any) => p.net);
+    const gstIn = (ym: string) => sum(inMonth(ym), (p: any) => p.gst);
     const spentIn = (ym: string) => sum(exp.rows.filter((e: any) => (e.date || '').startsWith(ym) && e.paid !== false), (e: any) => e.amount);
     const open = invoices.filter((i: any) => i.balance > 0.5);
     const overdue = open.filter((i: any) => i.state === 'Overdue');
     const owed = sum(open, (i: any) => i.balance);
     const clientOwes = (cid: string) => sum(open.filter((i: any) => i.client_id === cid), (i: any) => i.balance);
     const clientPaid = (cid: string) => sum(payments.filter((p: any) => p.inv.client_id === cid), (p: any) => p.amount);
-    return { invoices, payments, expenses: exp.rows, collectedIn, spentIn, open, overdue, owed, clientOwes, clientPaid, cmap, loading: inv.loading };
+    return { invoices, payments, expenses: exp.rows, collectedIn, earnedIn, gstIn, spentIn, open, overdue, owed, clientOwes, clientPaid, cmap, loading: inv.loading };
   }, [inv.rows, exp.rows, cl.rows, settings, inv.loading]);
   return out;
 }

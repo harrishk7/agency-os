@@ -57,7 +57,9 @@ function Agency() {
     if (error) toast(error.message, true); else { toast('Settings saved', false); reloadMe(); }
   };
   return <div className="col" style={{ maxWidth: 860 }}>
-    <div className="card pad col"><Form fields={fs} value={s} onChange={setS} />
+    <div className="card pad col"><Form fields={fs} value={s} onChange={(v: any) => setS(!s.gstin?.trim() && v.gstin?.trim() && !v.gst ? { ...v, gst: true } : v)} />
+      {s.gstin?.trim() && !s.gst && <div className="note warn small">You've entered a GSTIN but GST is off, so invoices will print your GSTIN without charging GST. Tick “GST registered” if you charge GST.</div>}
+      {s.gstin?.trim() && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(s.gstin.trim()) && <div className="note warn small">That GSTIN doesn't look right: it should be 15 characters, like 33ABCDE1234F1Z5.</div>}
       <div className="row"><UploadBtn label="Upload logo" folder="brand" onDone={(url) => setS({ ...s, logo: url })} />{s.logo && <img src={s.logo} alt="Logo" style={{ height: 36, borderRadius: 6 }} />}</div>
       <div className="row"><button className="btn pri" onClick={save}><Check />Save settings</button></div></div>
     <InvoiceDesign />

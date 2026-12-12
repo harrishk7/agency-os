@@ -60,7 +60,9 @@ function Frame({ children, title, actions }: { children: React.ReactNode; title?
       if (sessionStorage.getItem('aos-login')) return;
       sessionStorage.setItem('aos-login', '1');
     } catch {}
-    sb().from('login_events').insert({ user_id: profile.id, agency_id: agency?.id || null, user_agent: navigator.userAgent.slice(0, 200) });
+    // the query only runs once it is awaited or .then() is called on it
+    sb().from('login_events').insert({ user_id: profile.id, agency_id: agency?.id || null, user_agent: navigator.userAgent.slice(0, 200) })
+      .then(({ error }) => { if (error) { console.error('login_events', error.message); try { sessionStorage.removeItem('aos-login'); } catch {} } });
   }, [profile, agency?.id]);
 
   useEffect(() => {
@@ -177,8 +179,11 @@ function QuickMenu({ items, close }: { items: any[]; close: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
-    setTimeout(() => document.addEventListener('click', h), 0);
-    return () => document.removeEventListener('click', h);
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const t = setTimeout(() => document.addEventListener('click', h), 0);
+    document.addEventListener('keydown', k);
+    ref.current?.querySelector('button')?.focus();
+    return () => { clearTimeout(t); document.removeEventListener('click', h); document.removeEventListener('keydown', k); };
   }, [close]);
   return (
     <div className="menu" ref={ref} role="menu" style={{ position: 'fixed', top: 60, right: 16 }}>

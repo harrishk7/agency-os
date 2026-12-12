@@ -35,6 +35,8 @@ function Staff() {
   const people = useMemberOpts();
   const { rows: content } = useRows('content');
   const { rows: events } = useRows('events');
+  const { rows: payRows, reload: reloadPay } = useRows('member_pay', { enabled: caps.money }) as any;
+  const pay: Record<string, any> = useMemo(() => { const o: Record<string, any> = {}; (payRows || []).forEach((p: any) => (o[p.membership_id] = p)); return o; }, [payRows]);
   const { rows: paid } = useRows('expenses', { filter: (q) => q.not('member_id', 'is', null), order: 'date', enabled: caps.money });
   const [tab, setTab] = useState(sp.get('tab') || 'people');
   const [open, setOpen] = useState<any>(null);
@@ -64,12 +66,12 @@ function Staff() {
 
       {tab === 'people' && (active.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: 14 }}>
         {active.map((m) => { const s = stats(m.user_id); return (
-          <button key={m.id} className="card pad col" style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', gap: 10 }} onClick={() => setOpen(m)}>
+          <button key={m.id} className="card pad col" style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', gap: 10 }} onClick={() => setOpen({ ...m, rate: pay[m.id]?.rate ?? '', rate_unit: pay[m.id]?.rate_unit ?? '' })}>
             <span className="row nw"><Avatar lg name={m.name} src={m.profile?.avatar_url} /><span className="ell"><b>{m.name}</b><div className="small muted">{m.title || ROLE_LABEL[m.role]}</div></span>
               <Chip tone={m.availability === 'available' ? 'good' : m.availability === 'busy' ? 'warn' : 'mute'}>{m.availability}</Chip></span>
             <span className="small muted ell">{m.profile?.skills || (STAFF.includes(m.role) ? ROLE_LABEL[m.role] : 'Add skills in their profile')}</span>
             <span className="row small"><span>{s.active} active</span><span>{s.done} done</span>{s.onTime != null && <span>{s.onTime}% on time</span>}<span>{s.avgRev} rev avg</span></span>
-            <span className="row"><span className="small">{m.rate && caps.money ? `${inr(m.rate)} ${m.rate_unit || ''}` : ''}</span>{s.owed > 0 && caps.money && <Chip tone="acc">Owe {inr(s.owed)}</Chip>}</span>
+            <span className="row"><span className="small">{pay[m.id]?.rate && caps.money ? `${inr(pay[m.id].rate)} ${pay[m.id].rate_unit || ''}` : ''}</span>{s.owed > 0 && caps.money && <Chip tone="acc">Owe {inr(s.owed)}</Chip>}</span>
           </button>); })}
       </div> : <div className="card"><Empty title="Just you so far" text="Invite editors, designers and writers so you can assign work and track it." /></div>)}
 
@@ -98,7 +100,17 @@ function Staff() {
       </div>}
 
       <Drawer open={!!open} title={open?.name} onClose={() => setOpen(null)} wide
-        foot={open && caps.admin && <button className="btn pri grow" onClick={async () => { const { error } = await (await import('@/lib/supabase')).sb().from('memberships').update({ title: open.title, rate: open.rate, rate_unit: open.rate_unit, availability: open.availability }).eq('id', open.id); if (error) toast(error.message, true); else { toast('Saved', false); reloadMembers(); setOpen(null); } }}><Check />Save</button>}>
+        foot={open && caps.admin && <button className="btn pri grow" onClick={async () => {
+          const { sb } = await import('@/lib/supabase');
+          const { error } = await sb().from('memberships').update({ title: open.title, availability: open.availability }).eq('id', open.id);
+          if (error) return toast(error.message, true);
+          if (caps.money) {
+            const { error: pErr } = await sb().from('member_pay').upsert({ membership_id: open.id, agency_id: agency.id, user_id: open.user_id, rate: open.rate === '' || open.rate == null ? null : +open.rate, rate_unit: open.rate_unit || null, updated_at: new Date().toISOString() }, { onConflict: 'membership_id' });
+            if (pErr) return toast(pErr.message, true);
+            reloadPay?.();
+          }
+          toast('Saved', false); reloadMembers(); setOpen(null);
+        }}><Check />Save</button>}>
         {open && (() => { const s = stats(open.user_id); return <>
           <div className="row"><Avatar lg name={open.name} src={open.profile?.avatar_url} /><div><b>{open.name}</b><div className="small muted">{ROLE_LABEL[open.role]} · {open.profile?.email}{open.profile?.phone ? ' · ' + open.profile.phone : ''}</div></div>
             {open.profile?.phone && <a className="btn sm grow" href={wa(open.profile.phone, `Hi ${open.name.split(' ')[0]}, `)} target="_blank" rel="noopener"><MessageCircle />WhatsApp</a>}</div>

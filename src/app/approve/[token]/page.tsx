@@ -26,10 +26,12 @@ export default function Approve() {
   if (err) return <div className="pub"><div className="card pad col"><h1>Review link</h1><div className="note bad">{err}</div></div></div>;
   if (!d) return <div className="loading">Loading…</div>;
   const pending = d.items.filter((x: any) => !['approved', 'published'].includes(x.stage)).length;
+  const changing = d.items.filter((x: any) => x.stage === 'revisions').length;
+  const waiting = pending - changing;
   return (
     <div className="pub">
       <div className="row"><div className="brand" style={{ padding: 0 }}><div className="mk">{d.logo ? <img src={d.logo} alt="" /> : d.agency[0]}</div><div><b style={{ color: 'var(--ink)' }}>{d.agency}</b><small style={{ color: 'var(--muted)' }}>Content review</small></div></div></div>
-      <div><h1>{d.client?.name}: {d.items.length} item{d.items.length === 1 ? '' : 's'} to review</h1><p className="muted" style={{ marginTop: 4 }}>{pending ? `${pending} waiting for your approval. Approve, or tell us what to change.` : 'Everything here is approved. Thank you!'}</p></div>
+      <div><h1>{d.client?.name}: {d.items.length} item{d.items.length === 1 ? '' : 's'} to review</h1><p className="muted" style={{ marginTop: 4 }}>{!pending ? 'Everything here is approved. Thank you!' : [waiting ? `${waiting} waiting for your approval. Approve, or tell us what to change.` : '', changing ? `${changing} being changed after your feedback.` : ''].filter(Boolean).join(' ')}</p></div>
       <div className="fld" style={{ maxWidth: 320 }}><label htmlFor="nm">Your name</label><input id="nm" value={name} onChange={(e) => setName(e.target.value)} placeholder="So the team knows who approved" /></div>
       {d.items.map((x: any) => { const v = (x.versions || [])[x.versions?.length - 1]; const e = embedOf(v?.url); const done = ['approved', 'published'].includes(x.stage);
         return <div key={x.id} className="card pad col">

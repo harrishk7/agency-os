@@ -43,6 +43,9 @@ insert into tasks (agency_id, title, assignee_id, created_by) values
   ('eeeeeeee-0000-0000-0000-00000000000a', 'TEST task for editor', 'eeeeeeee-0000-0000-0000-000000000003', 'eeeeeeee-0000-0000-0000-000000000001'),
   ('eeeeeeee-0000-0000-0000-00000000000a', 'TEST task for editor two', 'eeeeeeee-0000-0000-0000-000000000004', 'eeeeeeee-0000-0000-0000-000000000001');
 insert into notifications (agency_id, user_id, title) values ('eeeeeeee-0000-0000-0000-00000000000a', 'eeeeeeee-0000-0000-0000-000000000001', 'TEST owner-only notice');
+insert into agency_notes (agency_id, note) values ('eeeeeeee-0000-0000-0000-00000000000a', 'TEST private super admin note');
+insert into member_pay (membership_id, agency_id, user_id, rate, rate_unit)
+  select id, agency_id, user_id, 2000, 'per reel' from memberships where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a' and role = 'editor';
 
 -- ---------- OWNER ----------
 set role authenticated;
@@ -51,6 +54,9 @@ insert into _r (who, test, expected, actual) select 'Owner', 'sees own clients',
 insert into _r (who, test, expected, actual) select 'Owner', 'sees invoices', '1', count(*)::text from invoices where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
 insert into _r (who, test, expected, actual) select 'Owner', 'sees leads', '1', count(*)::text from leads where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
 insert into _r (who, test, expected, actual) select 'Owner', 'sees all content', '2', count(*)::text from content where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
+insert into _r (who, test, expected, actual) select 'Owner', 'sees team pay rates', '2', count(*)::text from member_pay where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
+insert into _r (who, test, expected, actual) select 'Owner', 'cannot read super admin''s note', '0', count(*)::text from agency_notes;
+do $$ begin insert into notifications (agency_id, user_id, type, title) values ('eeeeeeee-0000-0000-0000-00000000000a', 'eeeeeeee-0000-0000-0000-000000000003', 'assign', 'New work'); insert into _r (who, test, expected, actual) values ('Owner', 'can notify an editor (app''s way)', 'allowed', 'allowed'); exception when others then insert into _r (who, test, expected, actual) values ('Owner', 'can notify an editor (app''s way)', 'allowed', 'blocked: ' || sqlerrm); end $$;
 insert into _r (who, test, expected, actual) select 'Owner', 'cannot see another agency''s clients', '0', count(*)::text from clients where agency_id = 'eeeeeeee-0000-0000-0000-00000000000b';
 update agencies set status = 'paused' where id = 'eeeeeeee-0000-0000-0000-00000000000a';
 insert into _r (who, test, expected, actual) select 'Owner', 'cannot pause own workspace (super admin only)', 'active', status from agencies where id = 'eeeeeeee-0000-0000-0000-00000000000a';
@@ -62,6 +68,7 @@ select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-0000-0000-0000000
 insert into _r (who, test, expected, actual) select 'Manager', 'sees clients', '1', count(*)::text from clients where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
 insert into _r (who, test, expected, actual) select 'Manager', 'cannot see invoices (money off)', '0', count(*)::text from invoices where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
 insert into _r (who, test, expected, actual) select 'Manager', 'cannot see expenses (money off)', '0', count(*)::text from expenses where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
+insert into _r (who, test, expected, actual) select 'Manager', 'cannot see pay rates (money off)', '0', count(*)::text from member_pay where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
 insert into _r (who, test, expected, actual) select 'Manager', 'sees leads', '1', count(*)::text from leads where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
 insert into _r (who, test, expected, actual) select 'Manager', 'sees all content', '2', count(*)::text from content where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
 do $$ declare k int; begin delete from clients where id = 'eeeeeeee-0000-0000-0000-0000000000c1'; get diagnostics k = row_count; insert into _r (who, test, expected, actual) values ('Manager', 'cannot delete a client', '0 deleted', k || ' deleted'); end $$;
@@ -91,6 +98,9 @@ do $$ begin insert into comments (agency_id, entity, entity_id, body, author_id)
 do $$ begin insert into comments (agency_id, entity, entity_id, body, author_id) values ('eeeeeeee-0000-0000-0000-00000000000a', 'content', 'eeeeeeee-0000-0000-0000-0000000000d2', 'x', 'eeeeeeee-0000-0000-0000-000000000003'); insert into _r (who, test, expected, actual) values ('Editor', 'cannot comment on others'' work', 'blocked', 'ALLOWED'); exception when others then insert into _r (who, test, expected, actual) values ('Editor', 'cannot comment on others'' work', 'blocked', 'blocked: ' || sqlerrm); end $$;
 do $$ begin insert into notifications (agency_id, user_id, title) values ('eeeeeeee-0000-0000-0000-00000000000a', 'eeeeeeee-0000-0000-0000-000000000001', 'ready'); insert into _r (who, test, expected, actual) values ('Editor', 'can notify the owner', 'allowed', 'allowed'); exception when others then insert into _r (who, test, expected, actual) values ('Editor', 'can notify the owner', 'allowed', 'blocked: ' || sqlerrm); end $$;
 do $$ declare k int; begin update memberships set role = 'owner' where user_id = 'eeeeeeee-0000-0000-0000-000000000003'; get diagnostics k = row_count; insert into _r (who, test, expected, actual) values ('Editor', 'cannot promote self to owner', '0 changed', k || ' changed'); end $$;
+insert into _r (who, test, expected, actual) select 'Editor', 'sees only own pay rate', '1', count(*)::text from member_pay where agency_id = 'eeeeeeee-0000-0000-0000-00000000000a';
+insert into _r (who, test, expected, actual) select 'Editor', 'cannot read super admin''s note', '0', count(*)::text from agency_notes;
+do $$ declare k int; begin update member_pay set rate = 99999 where user_id = 'eeeeeeee-0000-0000-0000-000000000003'; get diagnostics k = row_count; insert into _r (who, test, expected, actual) values ('Editor', 'cannot change own pay rate', '0 changed', k || ' changed'); end $$;
 update profiles set is_super_admin = true where id = 'eeeeeeee-0000-0000-0000-000000000003';
 insert into _r (who, test, expected, actual) select 'Editor', 'cannot make self super admin', 'false', is_super_admin::text from profiles where id = 'eeeeeeee-0000-0000-0000-000000000003';
 do $$ begin insert into invites (agency_id, email, role, token) values ('eeeeeeee-0000-0000-0000-00000000000a', 'x@x.test', 'owner', 'tok'); insert into _r (who, test, expected, actual) values ('Editor', 'cannot invite people', 'blocked', 'ALLOWED'); exception when others then insert into _r (who, test, expected, actual) values ('Editor', 'cannot invite people', 'blocked', 'blocked: ' || sqlerrm); end $$;

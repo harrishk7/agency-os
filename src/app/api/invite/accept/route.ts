@@ -25,7 +25,14 @@ export async function POST(req: Request) {
     if (mErr) return json({ error: mErr.message }, 400);
     await a.from('invites').update({ accepted_at: new Date().toISOString() }).eq('id', inv.id);
     // tell the person who invited
-    if (inv.invited_by) await a.from('notifications').insert({ agency_id: inv.agency_id, user_id: inv.invited_by, type: 'team', title: `${name || inv.name || inv.email} joined the team`, link: '/team' });
+    // (only if they're in this workspace: the super admin who created it usually isn't, and sees the new owner in the console instead)
+    if (inv.invited_by) {
+      const { data: inviter } = await a.from('memberships').select('id').eq('agency_id', inv.agency_id).eq('user_id', inv.invited_by).eq('status', 'active').maybeSingle();
+      if (inviter) {
+        const { error: nErr } = await a.from('notifications').insert({ agency_id: inv.agency_id, user_id: inv.invited_by, type: 'team', title: `${name || inv.name || inv.email} joined the team`, link: '/team' });
+        if (nErr) console.error('invite notice', nErr.message);
+      }
+    }
     return json({ ok: true, email: inv.email, agency_id: inv.agency_id });
   } catch (e: any) { return json({ error: e.message }, 500); }
 }

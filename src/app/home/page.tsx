@@ -30,7 +30,7 @@ function Dash() {
   const t = today(), ym = thisMonth(), pm = shiftMonth(ym, -1);
   if (!caps.staff) return <Empty title="Home is for managers" text="Your work is in My Work."><Link className="btn pri" href="/my-work">Open My Work</Link></Empty>;
 
-  const col = m.collectedIn(ym), sp = m.spentIn(ym), colP = m.collectedIn(pm);
+  const col = m.collectedIn(ym), sp = m.spentIn(ym), colP = m.collectedIn(pm), earned = m.earnedIn(ym), profit = earned - sp;
   const retainers = clients.filter((c: any) => c.status === 'active' && c.contract === 'retainer');
   const fu = leads.filter((l: any) => !['won', 'lost'].includes(l.stage) && l.next_date && l.next_date <= addDays(t, 1));
   const approvals = content.filter((c: any) => ['review', 'client_review'].includes(c.stage));
@@ -73,7 +73,7 @@ function Dash() {
           <div className="fig hero"><div className="l">Collected this month</div><div className="v">{inr(col)}</div><div className="s">{colP ? (col >= colP ? 'Up ' : 'Down ') + inr(Math.abs(col - colP)) + ' on ' + mLabel(pm) : 'Nothing collected last month'}</div></div>
           <div className="fig"><div className="l">Owed to you</div><div className="v">{inr(m.owed)}</div><div className="s">{m.overdue.length ? <span style={{ color: 'var(--bad)', fontWeight: 600 }}>{m.overdue.length} overdue · {inr(sum(m.overdue, (i: any) => i.balance))}</span> : 'Nothing overdue'}</div></div>
           <div className="fig"><div className="l">Spent this month</div><div className="v">{inr(sp)}</div><div className="s">Freelancers {inr(sum(m.expenses.filter((e: any) => (e.date || '').startsWith(ym) && e.category === 'Freelancer'), (e: any) => e.amount))}</div></div>
-          <div className="fig"><div className="l">Profit this month</div><div className="v" style={col - sp < 0 ? { color: 'var(--bad)' } : undefined}>{inr(col - sp)}</div><div className="s">{col ? Math.round(((col - sp) / col) * 100) + '% margin' : 'Shows once paid'}</div></div>
+          <div className="fig"><div className="l">Profit this month</div><div className="v" style={profit < 0 ? { color: 'var(--bad)' } : undefined}>{inr(profit)}</div><div className="s">{earned ? Math.round((profit / earned) * 100) + '% margin · excl. GST' : 'Shows once paid'}</div></div>
           <div className="fig"><div className="l">Retainers</div><div className="v">{inr(sum(retainers, (c: any) => c.retainer))}</div><div className="s">{retainers.length} active clients a month</div></div>
         </div>
       )}
